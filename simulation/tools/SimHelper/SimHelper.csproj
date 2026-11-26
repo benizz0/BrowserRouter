@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Outil de simulation, copié/renommé dans la sandbox :
+      - en Postman.exe / code.exe / Unknown.exe : joue l'application appelante ;
+      - en chrome.exe : faux Chrome qui enregistre les arguments reçus.
+    WinExe : pas de fenêtre console qui clignote quand le routeur le lance.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>SimHelper</AssemblyName>
+    <RootNamespace>SimHelper</RootNamespace>
+  </PropertyGroup>
+
+</Project>

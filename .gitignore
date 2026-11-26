@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+
+# Simulation : artefacts générés
+simulation/out/
+simulation/generated/
+simulation/results/
+simulation/installers/*
+!simulation/installers/README.txt

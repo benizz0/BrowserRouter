@@ -1,0 +1,39 @@
+<!--
+  BrowserRouter / scénario Basic
+  Réseau coupé, faux Chrome (SimHelper), cas de test automatiques (scenarios\basic.json).
+  Résultats : simulation\results\<horodatage>-Basic\report.txt
+  Placeholders remplacés par New-Sandbox.ps1 ; les commentaires sont retirés du .wsb généré.
+-->
+<Configuration>
+  <Networking>Disable</Networking>
+  <VGpu>Disable</VGpu>
+  <AudioInput>Disable</AudioInput>
+  <VideoInput>Disable</VideoInput>
+  <PrinterRedirection>Disable</PrinterRedirection>
+  <MemoryInMB>2048</MemoryInMB>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>{{SIM_ROOT}}\out</HostFolder>
+      <SandboxFolder>C:\Sim\out</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>{{SIM_ROOT}}\scripts</HostFolder>
+      <SandboxFolder>C:\Sim\scripts</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>{{SIM_ROOT}}\scenarios</HostFolder>
+      <SandboxFolder>C:\Sim\scenarios</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>{{RESULTS_DIR}}</HostFolder>
+      <SandboxFolder>C:\Results</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Sim\scripts\setup.ps1 -Scenario Basic</Command>
+  </LogonCommand>
+</Configuration>

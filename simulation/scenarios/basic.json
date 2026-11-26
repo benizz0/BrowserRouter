@@ -1,0 +1,57 @@
+{
+  "description": "MVP : parent direct + règle process. chromePath est injecté par setup.ps1 (faux Chrome).",
+  "config": {
+    "defaultProfile": "Default",
+    "rules": [
+      { "process": "Postman.exe", "profile": "Profile 2" },
+      { "process": "Code.exe", "profile": "Profile 3" }
+    ]
+  },
+  "callers": ["Postman.exe", "code.exe", "Unknown.exe"],
+  "cases": [
+    {
+      "name": "postman-oauth-callback",
+      "caller": "Postman.exe",
+      "mode": "exec",
+      "url": "https://example.com/oauth/callback?code=SECRET123&state=xyz",
+      "expectProfile": "Profile 2",
+      "forbidInLog": "SECRET123"
+    },
+    {
+      "name": "code-lowercase-exe-name",
+      "caller": "code.exe",
+      "mode": "exec",
+      "url": "https://github.com/login/device",
+      "expectProfile": "Profile 3"
+    },
+    {
+      "name": "unknown-caller-default-profile",
+      "caller": "Unknown.exe",
+      "mode": "exec",
+      "url": "https://example.org/",
+      "expectProfile": "Default"
+    },
+    {
+      "name": "non-http-no-profile",
+      "caller": "Postman.exe",
+      "mode": "exec",
+      "url": "mailto:someone@example.com",
+      "expectProfile": null
+    },
+    {
+      "name": "flag-injection-stays-an-url",
+      "caller": "Postman.exe",
+      "mode": "exec",
+      "url": "--disable-web-security",
+      "expectProfile": null
+    },
+    {
+      "name": "postman-via-cmd-intermediate",
+      "caller": "Postman.exe",
+      "mode": "cmd",
+      "url": "https://example.com/via-cmd",
+      "expectProfile": "Profile 2",
+      "skip": "étape 2 : remontée de la chaîne + ignoredParents"
+    }
+  ]
+}

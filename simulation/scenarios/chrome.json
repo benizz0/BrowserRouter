@@ -1,0 +1,12 @@
+{
+  "description": "Vrai Chrome : config seule, tests manuels. chromePath est injecté par setup.ps1.",
+  "config": {
+    "defaultProfile": "Default",
+    "rules": [
+      { "process": "Postman.exe", "profile": "Profile 2" },
+      { "process": "Code.exe", "profile": "Profile 3" }
+    ]
+  },
+  "callers": ["Postman.exe", "code.exe", "Unknown.exe"],
+  "cases": []
+}

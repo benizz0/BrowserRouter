@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Pas de fenêtre console : le routeur est lancé par le shell à chaque clic. -->
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>router</AssemblyName>
+    <RootNamespace>BrowserRouter</RootNamespace>
+    <!-- LibraryImport (P/Invoke source-generated) + pointeurs. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Force System.Text.Json en mode source-generated (démarrage plus rapide). -->
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BrowserRouter.Tests" />
+  </ItemGroup>
+
+</Project>

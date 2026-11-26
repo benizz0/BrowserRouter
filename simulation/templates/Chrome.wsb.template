@@ -1,0 +1,44 @@
+<!--
+  BrowserRouter / scénario Chrome
+  Réseau activé, vrai Chrome installé dans la sandbox (MSI de simulation\installers\ sinon téléchargé),
+  config scenarios\chrome.json, tests manuels (fenêtre PowerShell ouverte avec les commandes d'exemple).
+  Placeholders remplacés par New-Sandbox.ps1 ; les commentaires sont retirés du .wsb généré.
+-->
+<Configuration>
+  <Networking>Enable</Networking>
+  <VGpu>Enable</VGpu>
+  <AudioInput>Disable</AudioInput>
+  <VideoInput>Disable</VideoInput>
+  <PrinterRedirection>Disable</PrinterRedirection>
+  <MemoryInMB>4096</MemoryInMB>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>{{SIM_ROOT}}\out</HostFolder>
+      <SandboxFolder>C:\Sim\out</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>{{SIM_ROOT}}\scripts</HostFolder>
+      <SandboxFolder>C:\Sim\scripts</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>{{SIM_ROOT}}\scenarios</HostFolder>
+      <SandboxFolder>C:\Sim\scenarios</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>{{SIM_ROOT}}\installers</HostFolder>
+      <SandboxFolder>C:\Sim\installers</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>{{RESULTS_DIR}}</HostFolder>
+      <SandboxFolder>C:\Results</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Sim\scripts\setup.ps1 -Scenario Chrome</Command>
+  </LogonCommand>
+</Configuration>

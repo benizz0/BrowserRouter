@@ -1,0 +1,120 @@
+<#
+  Runs INSIDE Windows Sandbox (LogonCommand), Windows PowerShell 5.1.
+  Keep this file ASCII-only: PS 5.1 reads BOM-less scripts as ANSI.
+
+  1. Copies router + SimHelper from the read-only mapped folder to C:\SimLocal.
+  2. Creates the fake callers (Postman.exe, code.exe, ...) and the fake chrome.exe.
+  3. Writes %APPDATA%\BrowserRouter\config.json from scenarios\<scenario>.json.
+  4. Basic  : runs the automated cases, opens report.txt.
+     Chrome : installs real Chrome, opens a PowerShell window with sample commands.
+#>
+param(
+    [ValidateSet('Basic', 'Chrome')]
+    [string]$Scenario = 'Basic'
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+
+$Sim = 'C:\Sim'
+$Local = 'C:\SimLocal'
+$Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$ResultsDir = Join-Path 'C:\Results' "$Stamp-$Scenario"
+$ScenarioFile = Join-Path $Sim ("scenarios\{0}.json" -f $Scenario.ToLowerInvariant())
+
+function Install-Chrome {
+    $exe = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+    if (Test-Path $exe) { return $exe }
+
+    $msi = Get-ChildItem (Join-Path $Sim 'installers') -Filter '*.msi' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($msi) {
+        $msiPath = $msi.FullName
+        Write-Host "Chrome: local installer $msiPath"
+    }
+    else {
+        $msiPath = Join-Path $env:TEMP 'chrome.msi'
+        $url = 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi'
+        Write-Host "Chrome: downloading $url"
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri $url -OutFile $msiPath -UseBasicParsing
+    }
+
+    $p = Start-Process msiexec.exe -ArgumentList "/i `"$msiPath`" /qn /norestart" -Wait -PassThru
+    if (-not (Test-Path $exe)) { throw "Chrome install failed (msiexec exit code $($p.ExitCode))" }
+    return $exe
+}
+
+function Write-RouterConfig([object]$ConfigTemplate, [string]$ChromePath) {
+    $config = [ordered]@{
+        chromePath     = $ChromePath
+        defaultProfile = $ConfigTemplate.defaultProfile
+        rules          = @($ConfigTemplate.rules)
+    }
+    $dir = Join-Path $env:APPDATA 'BrowserRouter'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $path = Join-Path $dir 'config.json'
+    $config | ConvertTo-Json -Depth 6 | Set-Content -Path $path -Encoding UTF8
+    Copy-Item $path (Join-Path $ResultsDir 'config.json')
+    Write-Host "Config written: $path"
+}
+
+New-Item -ItemType Directory -Force -Path $ResultsDir | Out-Null
+Start-Transcript -Path (Join-Path $ResultsDir 'setup.log') | Out-Null
+try {
+    $data = Get-Content $ScenarioFile -Raw -Encoding UTF8 | ConvertFrom-Json
+
+    # 1-2. Local copies (mapped folders are read-only; renamed exes must live somewhere writable)
+    $routerDir = Join-Path $Local 'router'
+    $callersDir = Join-Path $Local 'callers'
+    $fakeChromeDir = Join-Path $Local 'fakechrome'
+    New-Item -ItemType Directory -Force -Path $routerDir, $callersDir, $fakeChromeDir | Out-Null
+    Copy-Item (Join-Path $Sim 'out\router\*') $routerDir -Recurse -Force
+    $helper = Join-Path $Sim 'out\simhelper\SimHelper.exe'
+    foreach ($caller in $data.callers) {
+        Copy-Item $helper (Join-Path $callersDir $caller) -Force
+    }
+    Copy-Item $helper (Join-Path $fakeChromeDir 'chrome.exe') -Force
+
+    # 3. Router config
+    if ($Scenario -eq 'Chrome') {
+        $chromePath = Install-Chrome
+    }
+    else {
+        $chromePath = Join-Path $fakeChromeDir 'chrome.exe'
+    }
+    Write-RouterConfig $data.config $chromePath
+
+    # 4. Run
+    if ($Scenario -eq 'Basic') {
+        & (Join-Path $Sim 'scripts\run-scenarios.ps1') -ScenarioFile $ScenarioFile -ResultsDir $ResultsDir -LocalRoot $Local
+        Start-Process notepad.exe (Join-Path $ResultsDir 'report.txt')
+    }
+    else {
+        $router = Join-Path $routerDir 'router.exe'
+        $help = @"
+BrowserRouter sandbox - real Chrome
+  Router : $router
+  Config : $env:APPDATA\BrowserRouter\config.json
+  Log    : $env:APPDATA\BrowserRouter\router.log
+
+Try:
+  & '$callersDir\Postman.exe' call --exec '$router' 'https://example.com/?from=postman'
+  & '$callersDir\code.exe'    call --exec '$router' 'https://example.com/?from=code'
+  & '$callersDir\Unknown.exe' call --exec '$router' 'https://example.com/?from=unknown'
+  Get-Content '$env:APPDATA\BrowserRouter\router.log' -Tail 5
+"@
+        $helpFile = Join-Path $Local 'HELP.txt'
+        Set-Content -Path $helpFile -Value $help -Encoding UTF8
+        Start-Process powershell.exe -ArgumentList '-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "Get-Content '$helpFile'"
+    }
+}
+catch {
+    Write-Host "SETUP FAILED: $_"
+    Set-Content -Path (Join-Path $ResultsDir 'report.txt') -Value "SETUP FAILED: $_`r`n$($_.ScriptStackTrace)"
+    Start-Process notepad.exe (Join-Path $ResultsDir 'report.txt')
+}
+finally {
+    $routerLog = Join-Path $env:APPDATA 'BrowserRouter\router.log'
+    if (Test-Path $routerLog) { Copy-Item $routerLog (Join-Path $ResultsDir 'router.log') -Force }
+    Stop-Transcript | Out-Null
+}

@@ -1,0 +1,76 @@
+# Simulation — Windows Sandbox
+
+Environnement jetable pour tester BrowserRouter sans toucher au poste : pas de config modifiée sur l'hôte, pas de navigateur par défaut changé.
+
+## Prérequis
+
+- Windows 10/11 Pro ou Entreprise, virtualisation activée.
+- Fonctionnalité Windows Sandbox (admin, puis redémarrage) :
+  ```powershell
+  Enable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -All
+  ```
+- SDK .NET 8+ sur l'hôte (publish self-contained : la sandbox n'a pas le runtime .NET 8).
+
+## Utilisation
+
+```powershell
+cd simulation
+.\New-Sandbox.ps1 -Template Basic -Build -Launch   # build + génère generated\Basic.wsb + démarre
+```
+
+La sandbox démarre, `setup.ps1` s'exécute au logon, puis `report.txt` s'ouvre dans Notepad.
+Les résultats restent sur l'hôte dans `results\<horodatage>-<scénario>\` : `report.txt`, `router.log`, `fakechrome.jsonl`, `config.json`, `setup.log`.
+
+Une seule sandbox à la fois. Tout est effacé à la fermeture, sauf `results\`.
+
+## Templates
+
+| Template | Réseau | Chrome | Usage |
+|---|---|---|---|
+| `Basic` | coupé | faux (`SimHelper` renommé `chrome.exe`) | cas automatiques de `scenarios\basic.json`, PASS/FAIL |
+| `Chrome` | activé | vrai (MSI de `installers\`, sinon téléchargé) | tests manuels, fenêtre PowerShell avec commandes d'exemple |
+
+Les `templates\*.wsb.template` contiennent les placeholders `{{SIM_ROOT}}` et `{{RESULTS_DIR}}` : un `.wsb` exige des chemins absolus, `New-Sandbox.ps1` les remplace et écrit `generated\<Template>.wsb` (double-cliquable ensuite).
+
+Dossiers mappés dans la sandbox :
+
+| Hôte | Sandbox | Accès |
+|---|---|---|
+| `out\` | `C:\Sim\out` | lecture |
+| `scripts\` | `C:\Sim\scripts` | lecture |
+| `scenarios\` | `C:\Sim\scenarios` | lecture |
+| `installers\` (Chrome) | `C:\Sim\installers` | lecture |
+| `results\` | `C:\Results` | écriture |
+
+## SimHelper
+
+Un seul petit exe (`tools\SimHelper`), copié sous plusieurs noms dans `C:\SimLocal` :
+
+- **appelant** (`Postman.exe`, `code.exe`, `Unknown.exe`) : joue l'app qui ouvre un lien.
+  - `call --exec <router.exe> <url>` : lance le routeur en enfant direct.
+  - `call --cmd <router.exe> <url>` : via `cmd.exe /c` (parent intermédiaire, étape 2).
+  - `call --shell <url>` : `ShellExecute`, passe par le navigateur par défaut (étape 3, après `--register` + choix manuel dans les paramètres).
+- **faux Chrome** (`chrome.exe`) : écrit ses arguments en JSON dans `%FAKECHROME_LOG%`.
+
+## Ajouter un cas
+
+Dans `scenarios\basic.json`, section `cases` :
+
+```json
+{
+  "name": "mon-cas",
+  "caller": "Postman.exe",            // doit figurer dans "callers"
+  "mode": "exec",                     // exec | cmd | shell
+  "url": "https://example.com/?code=X",
+  "expectProfile": "Profile 2",       // null = Chrome sans --profile-directory
+  "forbidInLog": "X",                 // optionnel : ne doit pas apparaître dans router.log
+  "skip": "raison"                    // optionnel : cas pas encore supporté
+}
+```
+
+Vérifié pour chaque cas : profil reçu par le faux Chrome, URL intacte derrière `--single-argument`, ligne ajoutée dans `router.log`, absence de `forbidInLog`.
+
+## Limites
+
+- Le hash `UserChoice` empêche de définir le navigateur par défaut par script : le mode `shell` demande un choix manuel dans `ms-settings:defaultapps` à chaque nouvelle sandbox.
+- Les scripts exécutés dans la sandbox (`scripts\*.ps1`) tournent sous Windows PowerShell 5.1 : les garder en ASCII.
