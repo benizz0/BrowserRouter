@@ -13,7 +13,7 @@ Postman.exe ──ShellExecute──▶ router.exe "https://…" ──▶ chrom
 | Étape | Contenu | État |
 |---|---|---|
 | 1. MVP | parent direct, règle `process`, lancement de Chrome, log | ✅ |
-| 2. Chaîne | remontée des parents (3-4 niveaux), `ignoredParents`, `urlContains` | à faire |
+| 2. Chaîne | remontée des parents (4 niveaux), `ignoredParents`, `urlContains` | ✅ |
 | 3. Commandes | `--register` / `--unregister`, `--list-profiles`, `--test` | à faire |
 | 4. Finition | publish single-file + test ReadyToRun, README final | en partie (tests, simulation) |
 
@@ -48,22 +48,27 @@ Le premier appel crée `%APPDATA%\BrowserRouter\config.json` (modèle sans règl
 {
   "chromePath": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   "defaultProfile": "Default",
+  "ignoredParents": ["cmd.exe", "rundll32.exe", "explorer.exe"],
   "rules": [
+    { "process": "Postman.exe", "urlContains": "/admin", "profile": "Profile 5" },
     { "process": "Postman.exe", "profile": "Profile 2" },
     { "process": "Code.exe", "profile": "Profile 3" },
-    { "process": "C:\\Tools\\MyApp\\MyApp.exe", "profile": "Profile 4" }
+    { "urlContains": "login.microsoftonline.com", "profile": "Profile 4" },
+    { "process": "C:\\Tools\\MyApp\\MyApp.exe", "profile": "Profile 6" }
   ]
 }
 ```
 
+- **Appelant :** le routeur remonte jusqu'à 4 parents (du plus proche au plus lointain). L'appelant est le premier qui ne figure pas dans `ignoredParents`. Exemple : dans `Postman.exe → cmd.exe → router.exe`, l'appelant est `Postman.exe`.
+- **`ignoredParents` :** processus intermédiaires à sauter (même syntaxe que `process`). Par défaut, si la clé est absente : `cmd.exe`, `rundll32.exe`, `explorer.exe`. Si une app passe par un helper (`node.exe`, `python.exe`…), ajouter ce helper ici. `[]` désactive la liste.
 - **Priorité :** la première règle qui correspond l'emporte, dans l'ordre du fichier.
-- **`process` :** nom d'exe (`Postman.exe` ou `Postman`) ou chemin complet, insensible à la casse.
+- **`process` :** nom d'exe (`Postman.exe` ou `Postman`) ou chemin complet, insensible à la casse. Comparé à l'appelant uniquement, pas aux ancêtres plus lointains.
+- **`urlContains` :** sous-chaîne de l'URL complète, insensible à la casse. Une règle `urlContains` seule s'applique quel que soit l'appelant, même inconnu.
+- **`process` + `urlContains` dans une même règle :** les deux doivent correspondre (ET logique). Une règle sans aucune des deux conditions est ignorée.
 - **Aucune règle ne correspond :** `defaultProfile`. S'il est vide, Chrome s'ouvre sans `--profile-directory`.
 - **Lien non `http`/`https`, ou erreur :** Chrome s'ouvre sans profil. Un clic n'est jamais perdu.
 - **Format :** les commentaires `//` et les virgules finales sont tolérés.
 - **`chromePath` :** s'il est absent ou invalide, recherche dans Program Files puis dans `%LOCALAPPDATA%`.
-
-À venir (étape 2) : `ignoredParents` et `urlContains`, combinables avec `process` (ET logique).
 
 Pour trouver le nom des dossiers de profils, en attendant `--list-profiles`, ouvrir `chrome://version` dans chaque profil (ligne « Chemin d'accès au profil »).
 
@@ -72,8 +77,10 @@ Pour trouver le nom des dossiers de profils, en attendant `--list-profiles`, ouv
 `%APPDATA%\BrowserRouter\router.log` contient une ligne par appel, avec des champs séparés par des tabulations :
 
 ```
-2026-11-26T10:12:03.418+01:00	chain=Postman.exe(8412)	url=https://example.com/oauth/callback	rule=rule#0 process=Postman.exe	profile=Profile 2	ms=14
+2026-11-26T10:12:03.418+01:00	chain=cmd.exe(9120) < Postman.exe(8412) < explorer.exe(4410)	caller=Postman.exe(8412)	url=https://example.com/oauth/callback	rule=rule#1 process=Postman.exe	profile=Profile 2	ms=14
 ```
+
+`chain` liste les parents du plus proche au plus lointain (`A < B` : A lancé par B). `caller` est l'appelant retenu après `ignoredParents`.
 
 L'URL est réduite à schéma + hôte + chemin : pas de query string, de fragment ni d'identifiants, donc pas de code ni de token OAuth dans le log. Pour les schémas non web, seul le schéma est conservé. Au-delà de 1 Mo, le fichier est renommé `router.1.log`.
 
@@ -95,8 +102,8 @@ Détails : [simulation/README.md](simulation/README.md).
 ```
 src/BrowserRouter/        router.exe (WinExe, net8.0-windows)
   Program.cs              point d'entrée / dispatch
-  ParentProcessResolver   PID parent (NtQueryInformationProcess, repli Toolhelp32) + chemin d'image
-  RuleEngine              choix du profil
+  ParentProcessResolver   chaîne des parents (NtQueryInformationProcess, repli Toolhelp32) + chemin d'image
+  RuleEngine              appelant (ignoredParents) + choix du profil
   ChromeLauncher          construction de la ligne de commande Chrome
   Config                  modèle + System.Text.Json source-generated
   Logger                  log une ligne, assainissement des URL, rotation
@@ -116,7 +123,8 @@ simulation/               Windows Sandbox : templates .wsb, scripts, scénarios,
 ## Limites connues
 
 - **WAM / WebView2 :** les apps qui s'authentifient via Web Account Manager (Office, Teams, comptes Microsoft intégrés) ou une WebView2 embarquée n'ouvrent pas de navigateur. Rien à router.
-- **Apps UWP / packagées :** le lien passe par un broker système. Le parent vu est alors `svchost.exe`, `RuntimeBroker.exe` ou `explorer.exe`, pas l'app. La remontée de chaîne (étape 2) n'aide pas toujours.
+- **Apps UWP / packagées :** le lien passe par un broker système. Le parent vu est alors `svchost.exe`, `RuntimeBroker.exe` ou `explorer.exe`, pas l'app, et la remontée de chaîne ne retrouve pas l'app. Une règle `urlContains` reste possible.
+- **Parent déjà terminé :** si un intermédiaire (`cmd.exe /c start …`) s'est fermé avant la lecture, la chaîne s'arrête là. Le routeur retombe alors sur `urlContains` ou sur `defaultProfile`.
 - **Lancement indirect :** si l'app délègue l'ouverture à un processus déjà lancé (`explorer.exe`, service de mise à jour), le vrai appelant est invisible.
 - **Choix du navigateur par défaut :** il reste manuel (`ms-settings:defaultapps`). Le hash `UserChoice` l'empêche par script, et ce n'est volontairement pas contourné.
 - **Profils :** `--profile-directory` attend le nom du dossier (`Profile 2`), pas le nom affiché.

@@ -7,6 +7,13 @@ internal sealed class RouterConfig
 {
     public string? ChromePath { get; set; }
     public string? DefaultProfile { get; set; } = "Default";
+
+    /// <summary>
+    /// Processus "intermédiaires" sautés en remontant la chaîne des parents.
+    /// L'appelant retenu est le premier ancêtre qui n'est pas dans cette liste.
+    /// </summary>
+    public List<string> IgnoredParents { get; set; } = ["cmd.exe", "rundll32.exe", "explorer.exe"];
+
     public List<Rule> Rules { get; set; } = [];
 }
 
@@ -14,6 +21,10 @@ internal sealed class Rule
 {
     /// <summary>Nom d'exe (Postman.exe, Postman) ou chemin complet. Insensible à la casse.</summary>
     public string? Process { get; set; }
+
+    /// <summary>Sous-chaîne de l'URL, insensible à la casse. Combinée à Process : ET logique.</summary>
+    public string? UrlContains { get; set; }
+
     public string? Profile { get; set; }
 }
 
@@ -40,6 +51,8 @@ internal static class ConfigLoader
         var config = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.RouterConfig) ?? new RouterConfig();
         config.Rules ??= [];
         config.Rules.RemoveAll(r => r is null);
+        config.IgnoredParents ??= [];
+        config.IgnoredParents.RemoveAll(string.IsNullOrWhiteSpace);
         return config;
     }
 

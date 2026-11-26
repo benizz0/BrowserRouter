@@ -4,7 +4,7 @@ namespace BrowserRouter;
 
 internal static class Program
 {
-    /// <summary>MVP : router.exe "&lt;url&gt;" → parent direct → règle process → Chrome → log.</summary>
+    /// <summary>router.exe "&lt;url&gt;" → chaîne des parents → appelant → règle → Chrome → log.</summary>
     private static int Main(string[] args)
     {
         var stopwatch = Stopwatch.StartNew();
@@ -12,15 +12,15 @@ internal static class Program
         string directory = ConfigLoader.DefaultDirectory;
 
         var config = new RouterConfig();
-        ProcessInfo? parent = null;
+        IReadOnlyList<ProcessInfo> chain = [];
         RouteDecision decision;
         string? error = null;
 
         try
         {
             config = ConfigLoader.LoadOrCreate(directory);
-            parent = ParentProcessResolver.GetParent(Environment.ProcessId);
-            decision = RuleEngine.Decide(config, parent, url);
+            chain = ParentProcessResolver.GetChain(Environment.ProcessId);
+            decision = RuleEngine.Decide(config, chain, url);
         }
         catch (Exception ex)
         {
@@ -40,7 +40,6 @@ internal static class Program
         }
 
         stopwatch.Stop();
-        ProcessInfo[] chain = parent is null ? [] : [parent];
         Logger.Append(directory, Logger.Format(DateTimeOffset.Now, chain, url, decision, stopwatch.ElapsedMilliseconds, error));
         return error is null ? 0 : 1;
     }

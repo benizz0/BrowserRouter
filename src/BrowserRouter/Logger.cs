@@ -39,10 +39,12 @@ internal static class Logger
     public static string Format(DateTimeOffset timestamp, IEnumerable<ProcessInfo> chain, string? url,
         RouteDecision decision, long elapsedMs, string? error)
     {
-        string chainText = string.Join(" > ", chain);
+        // Plus proche d'abord : "cmd.exe(12) < Postman.exe(8)" = cmd lancé par Postman.
+        string chainText = string.Join(" < ", chain);
         var line = new StringBuilder()
             .Append(timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffzzz"))
             .Append("\tchain=").Append(chainText.Length == 0 ? "-" : OneLine(chainText))
+            .Append("\tcaller=").Append(decision.Caller is null ? "-" : OneLine(decision.Caller.ToString()))
             .Append("\turl=").Append(SanitizeUrl(url))
             .Append("\trule=").Append(decision.Reason)
             .Append("\tprofile=").Append(decision.Profile ?? "(none)")

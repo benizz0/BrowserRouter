@@ -28,6 +28,34 @@ public class ConfigTests
     }
 
     [Fact]
+    public void Parse_IgnoredParentsAndUrlContains()
+    {
+        const string json = """
+            {
+              "ignoredParents": ["cmd.exe", "", null, "node.exe"],
+              "rules": [ { "process": "Code.exe", "urlContains": "github.com", "profile": "Profile 3" } ]
+            }
+            """;
+
+        RouterConfig config = ConfigLoader.Parse(json);
+
+        Assert.Equal(new[] { "cmd.exe", "node.exe" }, config.IgnoredParents);
+        Assert.Equal("github.com", config.Rules[0].UrlContains);
+    }
+
+    [Fact]
+    public void Parse_MissingIgnoredParents_UsesDefaults()
+    {
+        Assert.Equal(new[] { "cmd.exe", "rundll32.exe", "explorer.exe" }, ConfigLoader.Parse("{}").IgnoredParents);
+    }
+
+    [Fact]
+    public void Parse_EmptyIgnoredParents_StaysEmpty()
+    {
+        Assert.Empty(ConfigLoader.Parse("""{ "ignoredParents": [] }""").IgnoredParents);
+    }
+
+    [Fact]
     public void Parse_NullRules_BecomesEmptyList()
     {
         Assert.Empty(ConfigLoader.Parse("""{ "rules": null }""").Rules);

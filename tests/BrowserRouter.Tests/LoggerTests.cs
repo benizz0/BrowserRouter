@@ -50,14 +50,16 @@ public class LoggerTests
     [Fact]
     public void Format_IsSingleLine_WithAllFields()
     {
-        var chain = new[] { new ProcessInfo(42, "Postman.exe", @"C:\Apps\Postman.exe") };
-        var decision = new RouteDecision("Profile 2", 0, "rule#0 process=Postman.exe");
+        var postman = new ProcessInfo(42, "Postman.exe", @"C:\Apps\Postman.exe");
+        var chain = new[] { new ProcessInfo(43, "cmd.exe", @"C:\Windows\System32\cmd.exe"), postman };
+        var decision = new RouteDecision("Profile 2", 0, "rule#0 process=Postman.exe", postman);
 
         string line = Logger.Format(DateTimeOffset.Now, chain, "https://x.test/cb?code=1", decision, 7, "Boom:\r\nline2");
 
         Assert.DoesNotContain('\n', line);
         Assert.DoesNotContain('\r', line);
-        Assert.Contains("chain=Postman.exe(42)", line);
+        Assert.Contains("chain=cmd.exe(43) < Postman.exe(42)\t", line);
+        Assert.Contains("caller=Postman.exe(42)\t", line);
         Assert.Contains("url=https://x.test/cb\t", line);
         Assert.Contains("rule=rule#0 process=Postman.exe", line);
         Assert.Contains("profile=Profile 2", line);
@@ -71,6 +73,7 @@ public class LoggerTests
         string line = Logger.Format(DateTimeOffset.Now, [], null, new RouteDecision(null, -1, "non-http"), 1, null);
 
         Assert.Contains("chain=-", line);
+        Assert.Contains("caller=-", line);
         Assert.Contains("profile=(none)", line);
         Assert.DoesNotContain("error=", line);
     }

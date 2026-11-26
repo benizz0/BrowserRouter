@@ -45,10 +45,10 @@ function Install-Chrome {
 }
 
 function Write-RouterConfig([object]$ConfigTemplate, [string]$ChromePath) {
-    $config = [ordered]@{
-        chromePath     = $ChromePath
-        defaultProfile = $ConfigTemplate.defaultProfile
-        rules          = @($ConfigTemplate.rules)
+    # Every property of the scenario "config" block is copied as is; chromePath is injected.
+    $config = [ordered]@{ chromePath = $ChromePath }
+    foreach ($property in $ConfigTemplate.PSObject.Properties) {
+        if ($property.Name -ne 'chromePath') { $config[$property.Name] = $property.Value }
     }
     $dir = Join-Path $env:APPDATA 'BrowserRouter'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -101,6 +101,8 @@ Try:
   & '$callersDir\Postman.exe' call --exec '$router' 'https://example.com/?from=postman'
   & '$callersDir\code.exe'    call --exec '$router' 'https://example.com/?from=code'
   & '$callersDir\Unknown.exe' call --exec '$router' 'https://example.com/?from=unknown'
+  & '$callersDir\Postman.exe' call --cmd  '$router' 'https://example.com/?via=cmd'
+  & '$callersDir\Unknown.exe' call --exec '$router' 'https://login.microsoftonline.com/'
   Get-Content '$env:APPDATA\BrowserRouter\router.log' -Tail 5
 "@
         $helpFile = Join-Path $Local 'HELP.txt'

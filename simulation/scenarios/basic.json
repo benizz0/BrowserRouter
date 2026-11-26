@@ -1,10 +1,13 @@
 {
-  "description": "MVP : parent direct + règle process. chromePath est injecté par setup.ps1 (faux Chrome).",
+  "description": "Étapes 1-2 : chaîne des parents, ignoredParents, règles process / urlContains. chromePath est injecté par setup.ps1 (faux Chrome).",
   "config": {
     "defaultProfile": "Default",
+    "ignoredParents": ["cmd.exe", "rundll32.exe", "explorer.exe"],
     "rules": [
+      { "process": "Postman.exe", "urlContains": "/admin", "profile": "Profile 5" },
       { "process": "Postman.exe", "profile": "Profile 2" },
-      { "process": "Code.exe", "profile": "Profile 3" }
+      { "process": "Code.exe", "profile": "Profile 3" },
+      { "urlContains": "login.microsoftonline.com", "profile": "Profile 4" }
     ]
   },
   "callers": ["Postman.exe", "code.exe", "Unknown.exe"],
@@ -49,9 +52,22 @@
       "name": "postman-via-cmd-intermediate",
       "caller": "Postman.exe",
       "mode": "cmd",
-      "url": "https://example.com/via-cmd",
-      "expectProfile": "Profile 2",
-      "skip": "étape 2 : remontée de la chaîne + ignoredParents"
+      "url": "https://example.com/via-cmd?a=1&b=2",
+      "expectProfile": "Profile 2"
+    },
+    {
+      "name": "url-contains-any-caller",
+      "caller": "Unknown.exe",
+      "mode": "exec",
+      "url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=X",
+      "expectProfile": "Profile 4"
+    },
+    {
+      "name": "process-and-url-contains",
+      "caller": "Postman.exe",
+      "mode": "cmd",
+      "url": "https://example.com/admin/users",
+      "expectProfile": "Profile 5"
     }
   ]
 }
