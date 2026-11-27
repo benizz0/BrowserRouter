@@ -68,6 +68,12 @@
       "mode": "cmd",
       "url": "https://example.com/admin/users",
       "expectProfile": "Profile 5"
+    },
+    {
+      "name": "dryrun-test-command",
+      "mode": "dryrun",
+      "url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=X",
+      "expectProfile": "Profile 4"
     }
   ]
 }

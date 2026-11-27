@@ -42,6 +42,22 @@ foreach ($case in $data.cases) {
     }
 
     $errors = New-Object System.Collections.Generic.List[string]
+
+    # dryrun: router.exe --test <url> through a pipe. Checks the printed profile and that Chrome is NOT started.
+    if ($case.mode -eq 'dryrun') {
+        $before = Get-LineCount $fakeLog
+        $output = & $router --test $case.url | Out-String
+        $expected = if ($case.expectProfile) { $case.expectProfile } else { '(aucun)' }
+        if ($output -notmatch ('Profil\s+:\s+' + [regex]::Escape($expected) + '\s*(\r?\n|$)')) {
+            $errors.Add(("--test output does not show profile '{0}'" -f $expected))
+        }
+        Start-Sleep -Milliseconds 500
+        if ((Get-LineCount $fakeLog) -ne $before) { $errors.Add('--test started chrome') }
+        if ($errors.Count -eq 0) { $lines.Add(("PASS  {0}  profile={1}" -f $case.name, $expected)); $passed++ }
+        else { $lines.Add(("FAIL  {0}  {1}" -f $case.name, ($errors -join '; '))); $failed++ }
+        continue
+    }
+
     $caller = Join-Path $callersDir $case.caller
     switch ($case.mode) {
         'exec'  { $argList = @('call', '--exec', $router, $case.url) }

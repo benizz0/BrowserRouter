@@ -91,13 +91,21 @@ try {
     }
     else {
         $router = Join-Path $routerDir 'router.exe'
+        # Registers BrowserRouter (HKCU) and opens Settings: pick BrowserRouter for HTTP/HTTPS by hand.
+        & $router --register | Out-File -FilePath (Join-Path $ResultsDir 'register.txt') -Encoding UTF8
         $help = @"
 BrowserRouter sandbox - real Chrome
   Router : $router
   Config : $env:APPDATA\BrowserRouter\config.json
   Log    : $env:APPDATA\BrowserRouter\router.log
 
-Try:
+1. In the Settings window: Default apps > BrowserRouter > set HTTP and HTTPS to BrowserRouter.
+2. Through the default browser (ShellExecute, like a real app):
+  & '$callersDir\Postman.exe' call --shell 'https://example.com/?via=shell'
+  & '$router' --test 'https://login.microsoftonline.com/' | Out-Host
+  & '$router' --list-profiles | Out-Host
+
+Direct calls (no association needed):
   & '$callersDir\Postman.exe' call --exec '$router' 'https://example.com/?from=postman'
   & '$callersDir\code.exe'    call --exec '$router' 'https://example.com/?from=code'
   & '$callersDir\Unknown.exe' call --exec '$router' 'https://example.com/?from=unknown'

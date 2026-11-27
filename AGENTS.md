@@ -19,7 +19,7 @@ Always run `dotnet test` before you finish. Run the `Basic` sandbox scenario whe
 
 ## Work method (from the project owner)
 
-- **Iterate in steps** and keep each step small. Roadmap: 1 MVP ✅, 2 parent chain + `ignoredParents` + `urlContains` ✅, then 3 `--register`/`--unregister`/`--list-profiles`/`--test`, then 4 publish single-file + ReadyToRun benchmark + final README.
+- **Iterate in steps** and keep each step small. Roadmap: 1 MVP ✅, 2 parent chain + `ignoredParents` + `urlContains` ✅, 3 `--register`/`--unregister`/`--list-profiles`/`--test` ✅, then 4 publish single-file + ReadyToRun benchmark + final README.
 - **Do not rewrite existing code between steps.** Extend it. Keep diffs focused.
 - After each step, show what changed and how to test it, then wait before starting the next step.
 - When a step lands, update the progress table in `README.md`, and drop the `skip` from any `simulation/scenarios/*.json` case that it unlocks.
@@ -41,12 +41,14 @@ Always run `dotnet test` before you finish. Run the `Basic` sandbox scenario whe
 5. **Registration:** HKCU only, no admin. Never write or bypass `UserChoice` (protected by a hash): open `ms-settings:defaultapps` and let the user choose.
 6. **Rules:** the first match in file order wins. Process matching is case-insensitive, by name (with or without `.exe`) or by full path.
 7. **Caller:** the first process of the parent chain (nearest first, `ParentProcessResolver.DefaultMaxDepth` = 4 levels) that is not in `ignoredParents`. `process` rules match the caller only, not farther ancestors. `urlContains` is a case-insensitive substring of the full URL. `process` + `urlContains` in one rule = AND. A rule with neither condition is skipped.
+8. **Commands:** only exact names (`--register`, `--unregister`, `--list-profiles`, `--test`, `--help`/`-h`/`/?`) are commands (`Commands.Identify`). Anything else is routed as a URL. Command output goes through `ConsoleOutput` (redirected handle, then parent console via `AttachConsole`, then `MessageBox`), never `Console.WriteLine`: the exe has no console. `--test` never starts Chrome and never writes `router.log`. Registry tests write only under `HKCU\Software\BrowserRouterTests\<guid>`.
 
 ## Layout
 
 ```
 src/BrowserRouter/            router.exe
-tests/BrowserRouter.Tests/    xUnit (RuleEngine, Logger, Config, ChromeLauncher, Win32 parent resolution)
+tests/BrowserRouter.Tests/    xUnit (RuleEngine, Logger, Config, ChromeLauncher, Commands, Registration, ChromeProfiles, Win32 parent resolution)
+  TestData/                   sample Chrome "Local State" (copied to the test output)
 simulation/
   templates/*.wsb.template    Windows Sandbox configs with {{SIM_ROOT}} / {{RESULTS_DIR}} placeholders
   New-Sandbox.ps1, build.ps1  host-side scripts

@@ -1,0 +1,35 @@
+{
+  "browser": { "enabled_labs_experiments": [], "last_redirect_origin": "" },
+  "profile": {
+    "last_used": "Profile 2",
+    "last_active_profiles": ["Profile 2"],
+    "info_cache": {
+      "Profile 10": {
+        "active_time": 1764150000.0,
+        "avatar_icon": "chrome://theme/IDR_PROFILE_AVATAR_26",
+        "name": "Tests",
+        "user_name": ""
+      },
+      "Profile 2": {
+        "active_time": 1764160000.5,
+        "gaia_name": "Alex Martin",
+        "name": "Travail",
+        "user_name": "alex.martin@corp.example"
+      },
+      "Default": {
+        "gaia_name": "Alex Martin",
+        "name": "Personnel",
+        "user_name": "alex@example.com",
+        "is_using_default_name": false
+      },
+      "Profile 3": {
+        "name": "Clients — Éditions",
+        "user_name": "alex@client.example"
+      },
+      "Guest Profile": {
+        "name": "Invité"
+      }
+    }
+  },
+  "user_experience_metrics": { "stability": { "exited_cleanly": true } }
+}

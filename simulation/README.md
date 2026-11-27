@@ -49,7 +49,7 @@ Un seul petit exe (`tools\SimHelper`), copié sous plusieurs noms dans `C:\SimLo
 - **appelant** (`Postman.exe`, `code.exe`, `Unknown.exe`) : joue l'app qui ouvre un lien.
   - `call --exec <router.exe> <url>` : lance le routeur en enfant direct.
   - `call --cmd <router.exe> <url>` : via `cmd.exe /c` (parent intermédiaire, étape 2).
-  - `call --shell <url>` : `ShellExecute`, passe par le navigateur par défaut (étape 3, après `--register` + choix manuel dans les paramètres).
+  - `call --shell <url>` : `ShellExecute`, passe par le navigateur par défaut. Template `Chrome` uniquement : `setup.ps1` y lance `router.exe --register` et ouvre les paramètres, il reste à choisir BrowserRouter pour HTTP/HTTPS à la main.
 - **faux Chrome** (`chrome.exe`) : écrit ses arguments en JSON dans `%FAKECHROME_LOG%`.
 
 ## Ajouter un cas
@@ -60,7 +60,7 @@ Dans `scenarios\basic.json`, section `cases` :
 {
   "name": "mon-cas",
   "caller": "Postman.exe",            // doit figurer dans "callers"
-  "mode": "exec",                     // exec | cmd | shell
+  "mode": "exec",                     // exec | cmd | shell | dryrun (router.exe --test, sans caller)
   "url": "https://example.com/?code=X",
   "expectProfile": "Profile 2",       // null = Chrome sans --profile-directory
   "forbidInLog": "X",                 // optionnel : ne doit pas apparaître dans router.log
@@ -69,6 +69,7 @@ Dans `scenarios\basic.json`, section `cases` :
 ```
 
 Vérifié pour chaque cas : profil reçu par le faux Chrome, URL intacte derrière `--single-argument`, ligne ajoutée dans `router.log`, absence de `forbidInLog`.
+En mode `dryrun`, on vérifie à la place que la sortie de `--test` (lue par un pipe) affiche le profil attendu et que Chrome n'est pas lancé.
 
 ## Limites
 

@@ -64,4 +64,52 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool Process32NextW(nint hSnapshot, PROCESSENTRY32W* lppe);
+
+    // --- Sortie console des commandes (WinExe : pas de console propre) ---
+
+    public const int STD_OUTPUT_HANDLE = -11;
+    public const uint FILE_TYPE_DISK = 0x0001;
+    public const uint FILE_TYPE_PIPE = 0x0003;
+    public const uint ATTACH_PARENT_PROCESS = 0xFFFFFFFF;
+    public const int ERROR_ACCESS_DENIED = 5;
+    public const uint GENERIC_READ = 0x80000000;
+    public const uint GENERIC_WRITE = 0x40000000;
+    public const uint FILE_SHARE_READ = 0x1;
+    public const uint FILE_SHARE_WRITE = 0x2;
+    public const uint OPEN_EXISTING = 3;
+    public const uint MB_ICONERROR = 0x10;
+    public const uint MB_ICONINFORMATION = 0x40;
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    public static partial nint GetStdHandle(int nStdHandle);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    public static partial uint GetFileType(nint hFile);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool AttachConsole(uint dwProcessId);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool FreeConsole();
+
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    public static partial nint CreateFile(string lpFileName, uint dwDesiredAccess, uint dwShareMode, nint lpSecurityAttributes,
+        uint dwCreationDisposition, uint dwFlagsAndAttributes, nint hTemplateFile);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "WriteConsoleW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool WriteConsole(nint hConsoleOutput, char* lpBuffer, uint nNumberOfCharsToWrite, out uint lpNumberOfCharsWritten, nint lpReserved);
+
+    [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int MessageBox(nint hWnd, string lpText, string lpCaption, uint uType);
+
+    // --- Enregistrement ---
+
+    public const int SHCNE_ASSOCCHANGED = 0x08000000;
+    public const uint SHCNF_IDLIST = 0x0000;
+
+    [LibraryImport("shell32.dll")]
+    public static partial void SHChangeNotify(int wEventId, uint uFlags, nint dwItem1, nint dwItem2);
 }

@@ -1,0 +1,104 @@
+namespace BrowserRouter.Tests;
+
+public class CommandsTests
+{
+    [Theory]
+    [InlineData("--register", "Register")]
+    [InlineData("--UNREGISTER", "Unregister")]
+    [InlineData("--list-profiles", "ListProfiles")]
+    [InlineData("--test", "Test")]
+    [InlineData("--help", "Help")]
+    [InlineData("-h", "Help")]
+    [InlineData("/?", "Help")]
+    public void Identify_KnownCommands(string arg, string expected)
+    {
+        // Command est internal : comparé par nom (une méthode publique ne peut pas l'exposer).
+        Assert.Equal(expected, Commands.Identify([arg, "x"])?.ToString());
+    }
+
+    [Theory]
+    [InlineData("https://example.com/--register")]
+    [InlineData("--disable-web-security")]
+    [InlineData("--register=1")]
+    [InlineData("register")]
+    public void Identify_EverythingElse_IsAnUrl(string arg)
+    {
+        Assert.Null(Commands.Identify([arg]));
+    }
+
+    [Fact]
+    public void Identify_NoArgs_IsNotACommand()
+    {
+        Assert.Null(Commands.Identify([]));
+    }
+
+    [Fact]
+    public void Run_TestWithoutUrl_IsUsageError()
+    {
+        CommandResult result = Commands.Run(Command.Test, ["--test"]);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("--list-profiles", result.Text);
+    }
+
+    [Fact]
+    public void Run_ListProfiles_MissingFile_IsError()
+    {
+        CommandResult result = Commands.Run(Command.ListProfiles, ["--list-profiles", @"C:\nope\Local State"]);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("introuvable", result.Text);
+    }
+
+    [Fact]
+    public void Run_ListProfiles_SampleFile()
+    {
+        string sample = Path.Combine(AppContext.BaseDirectory, "TestData", "LocalState.sample.json");
+
+        CommandResult result = Commands.Run(Command.ListProfiles, ["--list-profiles", sample]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("Travail", result.Text);
+    }
+
+    [Fact]
+    public void RenderTest_ShowsChainMarksDecisionAndCommand()
+    {
+        var config = new RouterConfig
+        {
+            IgnoredParents = ["cmd.exe"],
+            Rules = [new Rule { Process = "Postman.exe", Profile = "Profile 2" }],
+        };
+        ProcessInfo[] chain =
+        [
+            new(30, "cmd.exe", @"C:\Windows\System32\cmd.exe"),
+            new(20, "Postman.exe", @"C:\Apps\Postman.exe"),
+            new(10, "explorer.exe", null),
+        ];
+        const string url = "https://example.com/cb?code=SECRET";
+        RouteDecision decision = RuleEngine.Decide(config, chain, url);
+
+        string text = Commands.RenderTest(@"C:\cfg\config.json", config, chain, url, decision, @"C:\nope\chrome.exe");
+
+        Assert.Contains("1. cmd.exe(30)  C:\\Windows\\System32\\cmd.exe  (ignoré)", text);
+        Assert.Contains("2. Postman.exe(20)  C:\\Apps\\Postman.exe  <- appelant", text);
+        Assert.Contains("3. explorer.exe(10)  (chemin inaccessible)", text);
+        Assert.Contains("Profil   : Profile 2", text);
+        Assert.Contains("Log      : https://example.com/cb" + Environment.NewLine, text);
+        Assert.Contains(@"Commande : C:\nope\chrome.exe ""--profile-directory=Profile 2"" --single-argument https://example.com/cb?code=SECRET", text);
+        Assert.Contains("(chrome.exe introuvable)", text);
+    }
+
+    [Fact]
+    public void RenderTest_NoChain_NoProfile()
+    {
+        var config = new RouterConfig();
+        RouteDecision decision = RuleEngine.Decide(config, [], "mailto:a@example.com");
+
+        string text = Commands.RenderTest("c", config, [], "mailto:a@example.com", decision, "chrome.exe");
+
+        Assert.Contains("(aucun)", text);
+        Assert.Contains("Profil   : (aucun)", text);
+        Assert.Contains("Règle    : non-http", text);
+    }
+}

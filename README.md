@@ -14,7 +14,7 @@ Postman.exe ──ShellExecute──▶ router.exe "https://…" ──▶ chrom
 |---|---|---|
 | 1. MVP | parent direct, règle `process`, lancement de Chrome, log | ✅ |
 | 2. Chaîne | remontée des parents (4 niveaux), `ignoredParents`, `urlContains` | ✅ |
-| 3. Commandes | `--register` / `--unregister`, `--list-profiles`, `--test` | à faire |
+| 3. Commandes | `--register` / `--unregister`, `--list-profiles`, `--test` | ✅ |
 | 4. Finition | publish single-file + test ReadyToRun, README final | en partie (tests, simulation) |
 
 ## Build et tests
@@ -32,13 +32,42 @@ Publication self-contained en un seul fichier :
 dotnet publish src/BrowserRouter/BrowserRouter.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
 ```
 
-## Utilisation (MVP)
+## Installation
 
-```powershell
-publish\router.exe "https://example.com/"
-```
+1. Copier `router.exe` à son emplacement définitif. Le chemin est inscrit dans le registre ; après un déplacement, relancer `--register`.
+2. Enregistrer BrowserRouter comme navigateur (HKCU, sans droits admin) :
+   ```powershell
+   router.exe --register
+   ```
+   La page **Paramètres > Applications par défaut > BrowserRouter** s'ouvre. Y choisir BrowserRouter pour **HTTP** et **HTTPS**. Cette étape est forcément manuelle : Windows protège ce choix par un hash (`UserChoice`), et BrowserRouter ne le contourne pas.
+3. Lister les profils Chrome pour écrire les règles :
+   ```powershell
+   router.exe --list-profiles
+   ```
+4. Éditer `%APPDATA%\BrowserRouter\config.json`. Il est créé au premier lancement, avec un modèle sans règle.
+5. Vérifier une décision sans ouvrir Chrome :
+   ```powershell
+   router.exe --test "https://login.microsoftonline.com/" | Out-Host
+   ```
 
-Le premier appel crée `%APPDATA%\BrowserRouter\config.json` (modèle sans règle). L'enregistrement comme navigateur par défaut (`--register`) arrive à l'étape 3.
+Désinstallation : choisir un autre navigateur par défaut, puis lancer `router.exe --unregister`. Si BrowserRouter est encore le navigateur par défaut à ce moment-là, la commande le signale et rouvre les paramètres.
+
+## Commandes
+
+| Commande | Effet |
+|---|---|
+| `router.exe "<url>"` | routage normal (c'est ce que Windows appelle à chaque clic) |
+| `--register` | crée le ProgID `BrowserRouterURL`, `Software\Clients\StartMenuInternet\BrowserRouter` (Capabilities, URLAssociations http/https) et l'entrée `RegisteredApplications`, puis ouvre les paramètres |
+| `--unregister` | supprime uniquement ces clés |
+| `--list-profiles [<chemin>]` | lit `profile.info_cache` dans `Local State` : dossier, nom affiché, email. `<chemin>` (facultatif) : un dossier `User Data` ou un fichier `Local State` |
+| `--test "<url>"` | affiche la chaîne des parents (ignorés, appelant), la règle, le profil et la commande Chrome, sans lancer Chrome ni écrire de log |
+| `--help` | aide |
+
+`router.exe` n'a pas de fenêtre console (`WinExe`) :
+
+- **Lancé depuis un terminal :** la sortie s'affiche dans ce terminal, mais le shell n'attend pas la fin et réaffiche son prompt avant le texte. Ajouter `| Out-Host` pour que PowerShell attende.
+- **Sortie redirigée (pipe ou fichier) :** écrite en UTF-8.
+- **Double-clic sur un raccourci :** le résultat s'affiche dans une boîte de dialogue.
 
 ## Configuration
 
@@ -70,7 +99,7 @@ Le premier appel crée `%APPDATA%\BrowserRouter\config.json` (modèle sans règl
 - **Format :** les commentaires `//` et les virgules finales sont tolérés.
 - **`chromePath` :** s'il est absent ou invalide, recherche dans Program Files puis dans `%LOCALAPPDATA%`.
 
-Pour trouver le nom des dossiers de profils, en attendant `--list-profiles`, ouvrir `chrome://version` dans chaque profil (ligne « Chemin d'accès au profil »).
+Le nom du dossier de chaque profil s'obtient avec `router.exe --list-profiles`, ou dans `chrome://version` (ligne « Chemin d'accès au profil »).
 
 ## Log
 
@@ -101,7 +130,11 @@ Détails : [simulation/README.md](simulation/README.md).
 
 ```
 src/BrowserRouter/        router.exe (WinExe, net8.0-windows)
-  Program.cs              point d'entrée / dispatch
+  Program.cs              point d'entrée : commande ou routage
+  Commands                --register, --unregister, --list-profiles, --test, --help
+  ConsoleOutput           sortie des commandes (pipe, console parente ou boîte de dialogue)
+  Registration            clés HKCU, lecture seule de UserChoice
+  ChromeProfiles          lecture de Local State
   ParentProcessResolver   chaîne des parents (NtQueryInformationProcess, repli Toolhelp32) + chemin d'image
   RuleEngine              appelant (ignoredParents) + choix du profil
   ChromeLauncher          construction de la ligne de commande Chrome

@@ -7,6 +7,13 @@ internal static class Program
     /// <summary>router.exe "&lt;url&gt;" → chaîne des parents → appelant → règle → Chrome → log.</summary>
     private static int Main(string[] args)
     {
+        if (Commands.Identify(args) is Command command)
+        {
+            CommandResult result = Commands.Run(command, args);
+            ConsoleOutput.Show(result.Text, isError: result.ExitCode != 0);
+            return result.ExitCode;
+        }
+
         var stopwatch = Stopwatch.StartNew();
         string? url = args.Length > 0 ? args[0] : null;
         string directory = ConfigLoader.DefaultDirectory;
