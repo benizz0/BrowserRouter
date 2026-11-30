@@ -58,6 +58,11 @@ function Write-RouterConfig([object]$ConfigTemplate, [string]$ChromePath) {
     Write-Host "Config written: $path"
 }
 
+# notepad.exe is not available in Windows 11 Sandbox (Store app): show text files in a PowerShell window.
+function Show-File([string]$Path) {
+    Start-Process powershell.exe -ArgumentList '-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "Get-Content '$Path'"
+}
+
 New-Item -ItemType Directory -Force -Path $ResultsDir | Out-Null
 Start-Transcript -Path (Join-Path $ResultsDir 'setup.log') | Out-Null
 try {
@@ -87,7 +92,7 @@ try {
     # 4. Run
     if ($Scenario -eq 'Basic') {
         & (Join-Path $Sim 'scripts\run-scenarios.ps1') -ScenarioFile $ScenarioFile -ResultsDir $ResultsDir -LocalRoot $Local
-        Start-Process notepad.exe (Join-Path $ResultsDir 'report.txt')
+        Show-File (Join-Path $ResultsDir 'report.txt')
     }
     else {
         $router = Join-Path $routerDir 'router.exe'
@@ -115,13 +120,13 @@ Direct calls (no association needed):
 "@
         $helpFile = Join-Path $Local 'HELP.txt'
         Set-Content -Path $helpFile -Value $help -Encoding UTF8
-        Start-Process powershell.exe -ArgumentList '-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "Get-Content '$helpFile'"
+        Show-File $helpFile
     }
 }
 catch {
     Write-Host "SETUP FAILED: $_"
     Set-Content -Path (Join-Path $ResultsDir 'report.txt') -Value "SETUP FAILED: $_`r`n$($_.ScriptStackTrace)"
-    Start-Process notepad.exe (Join-Path $ResultsDir 'report.txt')
+    Show-File (Join-Path $ResultsDir 'report.txt')
 }
 finally {
     $routerLog = Join-Path $env:APPDATA 'BrowserRouter\router.log'

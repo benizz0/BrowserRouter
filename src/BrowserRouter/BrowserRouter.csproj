@@ -9,6 +9,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Force System.Text.Json en mode source-generated (démarrage plus rapide). -->
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Publication par défaut en Native AOT (build\publish.ps1) : les analyseurs trim/AOT
+         signalent dès le build tout code incompatible (réflexion, JSON non source-generated…). -->
+    <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
   <ItemGroup>

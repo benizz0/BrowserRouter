@@ -75,7 +75,8 @@ foreach ($case in $data.cases) {
     $entry = $null
     $deadline = (Get-Date).AddSeconds(10)
     while ((Get-Date) -lt $deadline) {
-        $all = if (Test-Path $fakeLog) { @(Get-Content $fakeLog -Encoding UTF8) } else { @() }
+        # @(...) around the whole if: a one-line file would otherwise become a string, and [-1] its last char.
+        $all = @(if (Test-Path $fakeLog) { Get-Content $fakeLog -Encoding UTF8 })
         if ($all.Count -gt $before) { $entry = $all[-1] | ConvertFrom-Json; break }
         Start-Sleep -Milliseconds 200
     }

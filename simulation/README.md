@@ -9,7 +9,7 @@ Environnement jetable pour tester BrowserRouter sans toucher au poste : pas de c
   ```powershell
   Enable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -All
   ```
-- SDK .NET 8+ sur l'hôte (publish self-contained : la sandbox n'a pas le runtime .NET 8).
+- SDK .NET 8+ sur l'hôte : la sandbox n'a pas le runtime .NET 8, donc tout est publié en self-contained. `router.exe` est publié comme la version livrée (Native AOT, qui demande les outils C++ de Visual Studio). Sans ces outils : `.\build.ps1 -RouterVariant single-r2r-trim`.
 
 ## Utilisation
 
@@ -18,10 +18,10 @@ cd simulation
 .\New-Sandbox.ps1 -Template Basic -Build -Launch   # build + génère generated\Basic.wsb + démarre
 ```
 
-La sandbox démarre, `setup.ps1` s'exécute au logon, puis `report.txt` s'ouvre dans Notepad.
+La sandbox démarre, `setup.ps1` s'exécute au logon, puis `report.txt` s'affiche dans une fenêtre PowerShell (Notepad n'existe pas dans la sandbox Windows 11). Compter environ 40 s.
 Les résultats restent sur l'hôte dans `results\<horodatage>-<scénario>\` : `report.txt`, `router.log`, `fakechrome.jsonl`, `config.json`, `setup.log`.
 
-Une seule sandbox à la fois. Tout est effacé à la fermeture, sauf `results\`.
+Une seule sandbox à la fois. Tout est effacé à la fermeture, sauf `results\`. Après une fermeture forcée, attendre une vingtaine de secondes avant d'en relancer une ; sinon elle peut rester bloquée au démarrage.
 
 ## Templates
 

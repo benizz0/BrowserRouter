@@ -15,26 +15,54 @@ Postman.exe ──ShellExecute──▶ router.exe "https://…" ──▶ chrom
 | 1. MVP | parent direct, règle `process`, lancement de Chrome, log | ✅ |
 | 2. Chaîne | remontée des parents (4 niveaux), `ignoredParents`, `urlContains` | ✅ |
 | 3. Commandes | `--register` / `--unregister`, `--list-profiles`, `--test` | ✅ |
-| 4. Finition | publish single-file + test ReadyToRun, README final | en partie (tests, simulation) |
+| 4. Finition | publication single-file, comparaison ReadyToRun / trim / Native AOT, README final | ✅ |
 
 ## Build et tests
 
-Prérequis : SDK .NET 8 ou plus récent, Windows.
+Prérequis : Windows, SDK .NET 8 ou plus récent, PowerShell 7 pour les scripts `build\`.
 
 ```powershell
 dotnet build BrowserRouter.sln
 dotnet test BrowserRouter.sln
 ```
 
-Publication self-contained en un seul fichier :
+## Publication
 
 ```powershell
-dotnet publish src/BrowserRouter/BrowserRouter.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+build\publish.ps1
 ```
+
+Produit `publish\aot\router.exe` : un exe natif de 3 Mo (Native AOT), sans runtime .NET à installer. Native AOT demande les outils C++ de Visual Studio (Build Tools, charge de travail « Développement Desktop en C++ »).
+
+Sans ces outils, publier la meilleure variante JIT :
+
+```powershell
+build\publish.ps1 -Variant single-r2r-trim
+```
+
+| Variante | Contenu | Taille | Démarrage (médiane) |
+|---|---|---|---|
+| `single` | self-contained single-file, JIT | 64 Mo | 81 ms |
+| `single-r2r` | + ReadyToRun | 73 Mo | 77 ms |
+| `single-r2r-trim` | + trimming | 16,5 Mo | 63 ms |
+| **`aot`** (défaut) | Native AOT | **3 Mo** | **32 ms** |
+
+Les temps sont ceux de `router.exe --test <url>`, c'est-à-dire le travail d'un clic sans lancer Chrome, mesurés de la création du processus à sa fin. Machine : i5-1335U, Windows 11. Détail et méthode : [docs/benchmark.md](docs/benchmark.md). Pour refaire la mesure :
+
+```powershell
+build\publish.ps1 -Variant single,single-r2r,single-r2r-trim,aot
+build\benchmark.ps1 -Iterations 40 -OutFile docs\benchmark.md
+```
+
+Ce qu'on en retient :
+
+- **ReadyToRun seul** n'apporte presque rien (-4 ms). Le framework .NET est déjà précompilé : R2R ne compile en plus que le code du routeur, qui est petit.
+- **Le trimming** gagne environ 15 ms : moins de code à charger et à mapper.
+- **Native AOT** divise le temps par 2,5. Plus de JIT, plus de chargement de l'hôte .NET ni d'assemblies. Le code s'y prête sans modification, car il n'utilise pas de réflexion : JSON source-generated et P/Invoke via `LibraryImport`. `IsAotCompatible` active les analyseurs trim/AOT dès le build, pour que ça le reste.
 
 ## Installation
 
-1. Copier `router.exe` à son emplacement définitif. Le chemin est inscrit dans le registre ; après un déplacement, relancer `--register`.
+1. Copier `publish\aot\router.exe` à son emplacement définitif, par exemple `%LOCALAPPDATA%\Programs\BrowserRouter\`. Le chemin est inscrit dans le registre ; après un déplacement, relancer `--register`.
 2. Enregistrer BrowserRouter comme navigateur (HKCU, sans droits admin) :
    ```powershell
    router.exe --register
@@ -142,12 +170,14 @@ src/BrowserRouter/        router.exe (WinExe, net8.0-windows)
   Logger                  log une ligne, assainissement des URL, rotation
   NativeMethods           P/Invoke (LibraryImport)
 tests/BrowserRouter.Tests xUnit
+build/                    publish.ps1 (variantes), benchmark.ps1 (temps de démarrage)
+docs/benchmark.md         dernières mesures
 simulation/               Windows Sandbox : templates .wsb, scripts, scénarios, SimHelper
 ```
 
 ## Choix techniques
 
-- **Démarrage rapide :** pas de WMI ni de framework lourd. P/Invoke source-generated, JSON source-generated, `InvariantGlobalization`.
+- **Démarrage rapide :** publication Native AOT (environ 30 ms par clic). Pas de WMI ni de framework lourd. P/Invoke source-generated, JSON source-generated, `InvariantGlobalization`.
 - **Accès aux processus élevés :** `QueryFullProcessImageName` avec `PROCESS_QUERY_LIMITED_INFORMATION` suffit.
 - **PID recyclés :** un parent qui a démarré après l'enfant est ignoré.
 - **`--single-argument` :** comme le handler officiel de Chrome. Tout ce qui suit est traité comme une URL, jamais comme un flag ; une « URL » `--disable-web-security` ne peut pas injecter d'option.
