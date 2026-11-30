@@ -11,6 +11,7 @@ internal enum Command
     Unregister,
     ListProfiles,
     Test,
+    Config,
 }
 
 internal sealed record CommandResult(int ExitCode, string Text);
@@ -28,6 +29,7 @@ internal static class Commands
           router.exe --list-profiles [<chemin>]   profils Chrome : dossier, nom, email
                                                   (<chemin> : dossier "User Data" ou fichier "Local State")
           router.exe --test "<url>"               chaîne des parents + décision, sans lancer Chrome
+          router.exe --config                     ouvre config.json avec l'application associée aux .json
           router.exe --help
 
         Depuis PowerShell, "| Out-Host" fait attendre la fin de la commande :
@@ -46,6 +48,7 @@ internal static class Commands
             "--unregister" => Command.Unregister,
             "--list-profiles" => Command.ListProfiles,
             "--test" => Command.Test,
+            "--config" => Command.Config,
             _ => null,
         };
     }
@@ -60,6 +63,7 @@ internal static class Commands
                 Command.Unregister => Unregister(),
                 Command.ListProfiles => ListProfiles(args.Length > 1 ? args[1] : null),
                 Command.Test when args.Length == 2 => Test(args[1]),
+                Command.Config => OpenConfig(),
                 Command.Help => new CommandResult(0, Usage),
                 _ => new CommandResult(2, Usage),
             };
@@ -119,6 +123,48 @@ internal static class Commands
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(stream);
         return new CommandResult(0, ChromeProfiles.Render(ChromeProfiles.Parse(reader.ReadToEnd()), path));
+    }
+
+    /// <summary>
+    /// Ouvre config.json avec l'application que Windows associe aux .json (verbe par défaut).
+    /// Sans association : boîte "Ouvrir avec" de Windows. Jamais d'éditeur imposé.
+    /// </summary>
+    private static CommandResult OpenConfig()
+    {
+        string path = EnsureConfigFile(ConfigLoader.DefaultDirectory);
+        try
+        {
+            // ErrorDialog = true : pas de SEE_MASK_FLAG_NO_UI, Windows peut proposer "Ouvrir avec".
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, ErrorDialog = true })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = "openas" })?.Dispose();
+        }
+        return new CommandResult(0, $"Config : {path}{Environment.NewLine}{DescribeConfigState(path)}");
+    }
+
+    /// <summary>Chemin de config.json ; crée le modèle s'il manque, sans jamais réécrire un fichier existant.</summary>
+    public static string EnsureConfigFile(string directory)
+    {
+        string path = Path.Combine(directory, ConfigLoader.FileName);
+        if (!File.Exists(path))
+            ConfigLoader.LoadOrCreate(directory);
+        return path;
+    }
+
+    /// <summary>État du fichier au moment de l'ouverture (l'éditeur, lui, s'ouvre en parallèle).</summary>
+    public static string DescribeConfigState(string path)
+    {
+        try
+        {
+            RouterConfig config = ConfigLoader.Parse(File.ReadAllText(path));
+            return $"État actuel : JSON valide, {config.Rules.Count} règle(s). Vérifier après modification : router.exe --test \"<url>\"";
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
+        {
+            return $"État actuel : config illisible ({ex.Message}). Tant qu'elle l'est, les liens s'ouvrent dans Chrome sans profil.";
+        }
     }
 
     private static CommandResult Test(string url)

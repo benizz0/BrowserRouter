@@ -7,6 +7,7 @@ public class CommandsTests
     [InlineData("--UNREGISTER", "Unregister")]
     [InlineData("--list-profiles", "ListProfiles")]
     [InlineData("--test", "Test")]
+    [InlineData("--config", "Config")]
     [InlineData("--help", "Help")]
     [InlineData("-h", "Help")]
     [InlineData("/?", "Help")]
@@ -59,6 +60,45 @@ public class CommandsTests
 
         Assert.Equal(0, result.ExitCode);
         Assert.Contains("Travail", result.Text);
+    }
+
+    // --config lui-même n'est pas exécuté ici : il ouvrirait l'éditeur du poste.
+    [Fact]
+    public void EnsureConfigFile_CreatesTemplate_ThenNeverOverwrites()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "BrowserRouterTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            string path = Commands.EnsureConfigFile(dir);
+            Assert.True(File.Exists(path));
+
+            File.WriteAllText(path, "{ not json");
+            Assert.Equal(path, Commands.EnsureConfigFile(dir));
+            Assert.Equal("{ not json", File.ReadAllText(path));
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void DescribeConfigState_ValidAndInvalid()
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"BrowserRouterTests-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(file, """{ "rules": [ { "process": "a.exe", "profile": "P" } ] }""");
+            Assert.Contains("JSON valide, 1 règle(s)", Commands.DescribeConfigState(file));
+
+            File.WriteAllText(file, "{ not json");
+            Assert.Contains("config illisible", Commands.DescribeConfigState(file));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 
     [Fact]

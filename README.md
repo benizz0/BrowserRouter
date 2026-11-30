@@ -72,7 +72,11 @@ Ce qu'on en retient :
    ```powershell
    router.exe --list-profiles
    ```
-4. Éditer `%APPDATA%\BrowserRouter\config.json`. Il est créé au premier lancement, avec un modèle sans règle.
+4. Éditer la configuration (`%APPDATA%\BrowserRouter\config.json`, créée avec un modèle sans règle si elle n'existe pas) :
+   ```powershell
+   router.exe --config
+   ```
+   Le fichier s'ouvre avec l'éditeur associé aux `.json` sur le poste.
 5. Vérifier une décision sans ouvrir Chrome :
    ```powershell
    router.exe --test "https://login.microsoftonline.com/" | Out-Host
@@ -89,6 +93,7 @@ Désinstallation : choisir un autre navigateur par défaut, puis lancer `router.
 | `--unregister` | supprime uniquement ces clés |
 | `--list-profiles [<chemin>]` | lit `profile.info_cache` dans `Local State` : dossier, nom affiché, email. `<chemin>` (facultatif) : un dossier `User Data` ou un fichier `Local State` |
 | `--test "<url>"` | affiche la chaîne des parents (ignorés, appelant), la règle, le profil et la commande Chrome, sans lancer Chrome ni écrire de log |
+| `--config` | ouvre `config.json` avec l'application que Windows associe aux `.json` (la crée si besoin). Sans association, Windows propose « Ouvrir avec ». Indique aussi si le JSON actuel est valide |
 | `--help` | aide |
 
 `router.exe` n'a pas de fenêtre console (`WinExe`) :
