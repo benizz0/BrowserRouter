@@ -95,8 +95,58 @@ public class AppRuleEditorTests
 
         string expected = json.Replace(
             $$"""{ "process": "{{process}}", "profile": "Profile 1" }""",
-            $$"""{ "process": "{{process}}", "browser": "firefox", "profile": "work", "incognito": true }""");
+            $$"""{ "process": "{{process}}", "profile": "work", "browser": "firefox", "incognito": true }""");
         Assert.Equal(expected, result);
+    }
+
+    [Fact]
+    public void Update_MultilineRule_KeepsItsCommentsAndLayout()
+    {
+        string json = """
+            {
+              "rules": [
+                {
+                  "process": "Postman.exe", // appli de test
+                  /* profil imposé par l'équipe */
+                  "profile": "Profile 1",
+                  "incognito": true // à revoir
+                }
+              ]
+            }
+            """;
+
+        string result = AppRuleEditor.Apply(json, Postman, Target("edge", "Profile 2"));
+
+        Assert.Equal("""
+            {
+              "rules": [
+                {
+                  "process": "Postman.exe", // appli de test
+                  /* profil imposé par l'équipe */
+                  "profile": "Profile 2",
+                  "browser": "edge"
+                }
+              ]
+            }
+            """, result);
+    }
+
+    [Fact]
+    public void Update_RemovesProfileAndIncognitoNotRequested()
+    {
+        string json = "{ \"rules\": [ { \"process\": \"Postman.exe\", \"browser\": \"edge\", \"profile\": \"P\", \"incognito\": true } ] }";
+
+        string result = AppRuleEditor.Apply(json, Postman, Target("chrome"));
+
+        Assert.Equal("{ \"rules\": [ { \"process\": \"Postman.exe\", \"browser\": \"chrome\" } ] }", result);
+    }
+
+    [Fact]
+    public void Update_SameTarget_LeavesTextUnchanged()
+    {
+        string json = "{ \"rules\": [ { \"process\": \"Postman.exe\", \"browser\": \"edge\" } ] }";
+
+        Assert.Same(json, AppRuleEditor.Apply(json, Postman, Target("edge")));
     }
 
     [Fact]

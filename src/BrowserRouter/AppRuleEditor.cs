@@ -9,6 +9,7 @@ namespace BrowserRouter;
 /// commentaires, mise en forme et autres règles restent intacts, ce que ConfigLoader.Serialize ne permet pas.
 /// Règle gérée pour un exe : la première règle dont "process" correspond à cet exe (même logique que
 /// RuleEngine) et qui n'a pas de "urlContains". Les règles process + urlContains ne sont jamais touchées.
+/// Une règle existante est modifiée propriété par propriété : ses commentaires et sa mise en forme restent.
 /// </summary>
 internal static class AppRuleEditor
 {
@@ -18,8 +19,11 @@ internal static class AppRuleEditor
         AllowTrailingCommas = true,
     };
 
-    /// <summary>Élément de "rules" : octets [Start, End) dans le texte UTF-8.</summary>
-    private sealed record Element(int Start, int End, string? Process, bool HasUrlContains);
+    /// <summary>Propriété d'un objet : nom, début du nom, valeur [ValueStart, End) en octets UTF-8.</summary>
+    private sealed record Member(string Name, int Start, int ValueStart, int End);
+
+    /// <summary>Élément de "rules" : octets [Start, End) ; Close = index du } (objet seulement, -1 sinon).</summary>
+    private sealed record Element(int Start, int End, int Close, string? Process, bool HasUrlContains, List<Member> Members);
 
     /// <summary>Position des éléments utiles du texte (index en octets UTF-8).</summary>
     private sealed class Layout
@@ -40,22 +44,26 @@ internal static class AppRuleEditor
     public static string Apply(string json, string exePath, RouteTarget? target)
     {
         var app = new ProcessInfo(0, Path.GetFileName(exePath), exePath);
+        string newline = json.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         byte[] bytes = Encoding.UTF8.GetBytes(json);
         Layout layout = Scan(bytes);
-        string newline = json.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-
-        int index = layout.Rules.FindIndex(r => IsManaged(r.Process, r.HasUrlContains, app));
+        int index = FindManaged(layout, app);
         var edits = new List<(int Start, int End, string Text)>();
+        string result;
+
         if (target is null)
         {
             if (index < 0)
                 return json;
-            RemoveElement(bytes, layout, index, edits);
+            RemoveItem(bytes, layout.Rules.Select(r => (r.Start, r.End)).ToList(), index, layout.RulesEnd, edits);
+            result = ApplyEdits(bytes, edits);
         }
         else if (index >= 0)
         {
-            Element rule = layout.Rules[index];
-            edits.Add((rule.Start, rule.End, FormatRule(rule.Process!, target)));
+            // Propriété par propriété, en relisant le texte à chaque fois : le reste de l'objet ne bouge pas.
+            result = SetProperty(json, app, "browser", Quote(target.Browser!.Trim()), newline);
+            result = SetProperty(result, app, "profile", string.IsNullOrWhiteSpace(target.Profile) ? null : Quote(target.Profile), newline);
+            result = SetProperty(result, app, "incognito", target.Incognito ? "true" : null, newline);
         }
         else
         {
@@ -70,16 +78,61 @@ internal static class AppRuleEditor
                 InsertMember(bytes, layout.RootEnd, layout.LastRootMemberStart, layout.LastRootMemberEnd,
                     $"\"rules\": [ {rule} ]", newline, edits);
             }
+            result = ApplyEdits(bytes, edits);
         }
 
-        string result = ApplyEdits(bytes, edits);
+        if (result == json)
+            return json;
         Verify(result, app, target);
         return result;
     }
 
+    private static int FindManaged(Layout layout, ProcessInfo app) =>
+        layout.Rules.FindIndex(r => IsManaged(r.Process, r.HasUrlContains, app));
+
     /// <summary>Même règle que RuleEngine : "process" renseigné et correspondant, sans "urlContains".</summary>
     private static bool IsManaged(string? process, bool hasUrlContains, ProcessInfo app) =>
         !hasUrlContains && !string.IsNullOrWhiteSpace(process) && RuleEngine.MatchesProcess(process, app);
+
+    /// <summary>
+    /// Dans la règle gérée : remplace la valeur de <paramref name="name"/> (toutes ses occurrences), l'ajoute
+    /// à la fin de l'objet si elle manque, ou la supprime si <paramref name="value"/> est null.
+    /// </summary>
+    private static string SetProperty(string json, ProcessInfo app, string name, string? value, string newline)
+    {
+        while (true)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(json);
+            Element rule = Scan(bytes).Rules.Find(r => IsManaged(r.Process, r.HasUrlContains, app))!;
+            int index = rule.Members.FindIndex(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            var edits = new List<(int Start, int End, string Text)>();
+
+            if (value is null)
+            {
+                if (index < 0)
+                    return json;
+                // Une occurrence à la fois (puis relecture) : les doublons éventuels partent aussi.
+                RemoveItem(bytes, rule.Members.Select(m => (m.Start, m.End)).ToList(), index, rule.Close, edits);
+                json = ApplyEdits(bytes, edits);
+                continue;
+            }
+
+            if (index >= 0)
+            {
+                foreach (Member member in rule.Members.Where(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (Encoding.UTF8.GetString(bytes, member.ValueStart, member.End - member.ValueStart) != value)
+                        edits.Add((member.ValueStart, member.End, value));
+                }
+            }
+            else
+            {
+                Member? last = rule.Members.Count > 0 ? rule.Members[^1] : null;
+                InsertMember(bytes, rule.Close, last?.Start ?? -1, last?.End ?? -1, $"\"{name}\": {value}", newline, edits);
+            }
+            return edits.Count == 0 ? json : ApplyEdits(bytes, edits);
+        }
+    }
 
     /// <summary>Règle sur une ligne, dans le style du modèle : { "process": "X.exe", "browser": "edge", ... }.</summary>
     public static string FormatRule(string process, RouteTarget target)
@@ -139,17 +192,21 @@ internal static class AppRuleEditor
                 return;
             }
             int start = (int)reader.TokenStartIndex;
+            int close = -1;
             string? process = null;
             bool hasUrlContains = false;
+            var members = new List<Member>();
             if (reader.TokenType == JsonTokenType.StartObject)
             {
                 while (Next(ref reader) && reader.TokenType != JsonTokenType.EndObject)
                 {
+                    int nameStart = (int)reader.TokenStartIndex;
                     string name = reader.GetString()!;
                     Next(ref reader);
+                    int valueStart = (int)reader.TokenStartIndex;
+                    // Noms de propriétés insensibles à la casse, comme ConfigLoader.
                     if (reader.TokenType == JsonTokenType.String)
                     {
-                        // Noms de propriétés insensibles à la casse, comme ConfigLoader.
                         if (name.Equals("process", StringComparison.OrdinalIgnoreCase))
                             process = reader.GetString();
                         else if (name.Equals("urlContains", StringComparison.OrdinalIgnoreCase))
@@ -159,13 +216,15 @@ internal static class AppRuleEditor
                     {
                         reader.Skip();
                     }
+                    members.Add(new Member(name, nameStart, valueStart, (int)reader.BytesConsumed));
                 }
+                close = (int)reader.TokenStartIndex;
             }
             else
             {
                 reader.Skip();
             }
-            layout.Rules.Add(new Element(start, (int)reader.BytesConsumed, process, hasUrlContains));
+            layout.Rules.Add(new Element(start, (int)reader.BytesConsumed, close, process, hasUrlContains, members));
         }
         throw new JsonException("Fin de config.json inattendue.");
     }
@@ -208,29 +267,37 @@ internal static class AppRuleEditor
         }
     }
 
-    /// <summary>Retire un élément de "rules" avec sa virgule, et sa ligne s'il y était seul.</summary>
-    private static void RemoveElement(byte[] bytes, Layout layout, int index, List<(int, int, string)> edits)
+    /// <summary>
+    /// Retire un membre d'un tableau ou d'un objet (close = index du ] ou du }) avec sa virgule,
+    /// et sa ligne s'il y était seul.
+    /// </summary>
+    private static void RemoveItem(byte[] bytes, List<(int Start, int End)> items, int index, int close,
+        List<(int, int, string)> edits)
     {
-        Element element = layout.Rules[index];
-        int start = element.Start;
-        int end = element.End;
-        int comma = FindComma(bytes, end, layout.RulesEnd);
+        (int start, int end) = items[index];
+        int comma = FindComma(bytes, end, close);
         if (comma >= 0)
         {
             end = comma + 1;
         }
         else if (index > 0)
         {
-            // Dernier élément : la virgule à retirer est celle qui suit le précédent.
-            Element previous = layout.Rules[index - 1];
-            int previousComma = FindComma(bytes, previous.End, start);
+            // Dernier membre : la virgule à retirer est celle qui suit le précédent.
+            int previousComma = FindComma(bytes, items[index - 1].End, start);
             if (previousComma >= 0)
                 edits.Add((previousComma, previousComma + 1, ""));
         }
 
         int lineStart = LineStart(bytes, start);
         int lineEnd = SkipSpaces(bytes, end);
-        if (IsBlank(bytes, lineStart, start) && (lineEnd >= bytes.Length || bytes[lineEnd] is (byte)'\r' or (byte)'\n'))
+        bool alone = IsBlank(bytes, lineStart, start);
+        if (alone && bytes.AsSpan(lineEnd).StartsWith("//"u8))
+        {
+            // Commentaire en fin de ligne : il porte sur le membre supprimé.
+            while (lineEnd < bytes.Length && bytes[lineEnd] is not ((byte)'\r' or (byte)'\n'))
+                lineEnd++;
+        }
+        if (alone && (lineEnd >= bytes.Length || bytes[lineEnd] is (byte)'\r' or (byte)'\n'))
         {
             // Seul sur sa ligne : la ligne entière disparaît.
             if (lineEnd < bytes.Length && bytes[lineEnd] == '\r')
