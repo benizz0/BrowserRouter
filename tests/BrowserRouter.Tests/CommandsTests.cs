@@ -11,6 +11,8 @@ public class CommandsTests
     [InlineData("--list-profiles", "ListProfiles")]
     [InlineData("--test", "Test")]
     [InlineData("--config", "Config")]
+    [InlineData("--add-context-menu", "AddContextMenu")]
+    [InlineData("--Remove-Context-Menu", "RemoveContextMenu")]
     [InlineData("--help", "Help")]
     [InlineData("-h", "Help")]
     [InlineData("/?", "Help")]

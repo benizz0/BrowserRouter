@@ -4,7 +4,8 @@
 
   1. Copies router + SimHelper from the read-only mapped folder to C:\SimLocal.
   2. Creates the fake callers (Postman.exe, code.exe, ...) and the fake chrome.exe.
-  3. Writes %APPDATA%\BrowserRouter\config.json from scenarios\<scenario>.json.
+  3. Writes %APPDATA%\BrowserRouter\config.json from scenarios\<scenario>.json,
+     plus fake Chrome / Firefox profiles and .lnk shortcuts when the scenario has some.
   4. Basic  : runs the automated cases, opens report.txt.
      Chrome : installs real Chrome, opens a PowerShell window with sample commands.
 #>
@@ -58,6 +59,30 @@ function Write-RouterConfig([object]$ConfigTemplate, [string]$ChromePath) {
     Write-Host "Config written: $path"
 }
 
+# Fake browser profiles, read by --list-profiles and --add-context-menu (scenario "chromeProfiles" / "firefoxProfiles").
+function Write-FakeProfiles([object]$Data) {
+    if ($Data.chromeProfiles) {
+        $cache = [ordered]@{}
+        foreach ($p in $Data.chromeProfiles) { $cache[$p.directory] = @{ name = $p.name } }
+        $dir = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        @{ profile = @{ info_cache = $cache } } | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $dir 'Local State') -Encoding UTF8
+    }
+    if ($Data.firefoxProfiles) {
+        $ini = New-Object System.Collections.Generic.List[string]
+        $i = 0
+        foreach ($p in $Data.firefoxProfiles) {
+            $ini.Add("[Profile$i]"); $ini.Add("Name=$($p.name)"); $ini.Add('IsRelative=1'); $ini.Add("Path=Profiles/p$i")
+            if ($p.default) { $ini.Add('Default=1') }
+            $ini.Add('')
+            $i++
+        }
+        $dir = Join-Path $env:APPDATA 'Mozilla\Firefox'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        Set-Content -Path (Join-Path $dir 'profiles.ini') -Value $ini -Encoding UTF8
+    }
+}
+
 # notepad.exe is not available in Windows 11 Sandbox (Store app): show text files in a PowerShell window.
 function Show-File([string]$Path) {
     Start-Process powershell.exe -ArgumentList '-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "Get-Content '$Path'"
@@ -81,6 +106,16 @@ try {
     foreach ($fakeBrowser in 'chrome.exe', 'msedge.exe', 'firefox.exe') {
         Copy-Item $helper (Join-Path $fakeChromeDir $fakeBrowser) -Force
     }
+    # Shortcuts to callers (scenario "shortcuts"), for the context menu of .lnk files
+    if ($data.shortcuts) {
+        $wsh = New-Object -ComObject WScript.Shell
+        foreach ($shortcut in $data.shortcuts) {
+            $lnk = $wsh.CreateShortcut((Join-Path $callersDir $shortcut.name))
+            $lnk.TargetPath = Join-Path $callersDir $shortcut.target
+            $lnk.Save()
+        }
+    }
+    Write-FakeProfiles $data
 
     # 3. Router config
     if ($Scenario -eq 'Chrome') {
