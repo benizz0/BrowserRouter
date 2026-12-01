@@ -62,6 +62,15 @@ public class ChromeProfilesTests
     }
 
     [Fact]
+    public void Render_OtherBrowser_NamesItInRuleExample()
+    {
+        string text = ChromeProfiles.Render(Sample(), "x", "edge");
+
+        Assert.StartsWith("Profils Edge (x)", text);
+        Assert.Contains("""{ "process": "Postman.exe", "browser": "edge", "profile": "Profile 2" }""", text);
+    }
+
+    [Fact]
     public void Render_NoProfiles()
     {
         Assert.Contains("Aucun profil", ChromeProfiles.Render([], "x"));

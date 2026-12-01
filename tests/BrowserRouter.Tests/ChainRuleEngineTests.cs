@@ -201,6 +201,73 @@ public class ChainRuleEngineTests
         Assert.False(RuleEngine.Decide(config, [Proc(1, "a.exe")], "mailto:nomatch@example.com").Incognito);
     }
 
+    // --- Navigateur et cible par défaut ---
+
+    [Fact]
+    public void RuleBrowser_IsUsed_ProfileOptional()
+    {
+        var config = Config(new Rule { UrlContains = "intranet", Browser = "edge" });
+
+        var decision = RuleEngine.Decide(config, [Proc(1, "a.exe")], "https://intranet.example.com/");
+
+        Assert.Equal("edge", decision.Browser);
+        Assert.Null(decision.Profile);
+        Assert.False(decision.Incognito);
+        Assert.Equal("rule#0 urlContains=intranet browser=edge", decision.Reason);
+    }
+
+    [Fact]
+    public void RuleWithoutBrowser_UsesDefaultBrowser_ButNotDefaultProfile()
+    {
+        var config = Config(new Rule { Process = "a.exe" });
+        config.Default = new RouteTarget { Browser = "firefox", Profile = "work" };
+
+        var decision = RuleEngine.Decide(config, [Proc(1, "a.exe")], Url);
+
+        Assert.Equal("firefox", decision.Browser);
+        Assert.Null(decision.Profile); // les noms de profils diffèrent : pas d'héritage
+    }
+
+    [Fact]
+    public void DefaultObject_AppliesWhenNoRuleMatches()
+    {
+        var config = Config(ProcessRule("Other.exe", "Profile 9"));
+        config.Default = new RouteTarget { Browser = "edge", Profile = "Work", Incognito = true };
+
+        var decision = RuleEngine.Decide(config, [Proc(1, "a.exe")], Url);
+
+        Assert.Equal("edge", decision.Browser);
+        Assert.Equal("Work", decision.Profile);
+        Assert.True(decision.Incognito);
+        Assert.Equal("default", decision.Reason);
+    }
+
+    [Fact]
+    public void DefaultObject_OverridesLegacyDefaultProfile()
+    {
+        var config = Config();
+        config.DefaultProfile = "Legacy";
+        config.Default = new RouteTarget(); // tout facultatif : aucun profil
+
+        var decision = RuleEngine.Decide(config, [Proc(1, "a.exe")], Url);
+
+        Assert.Null(decision.Profile);
+        Assert.Null(decision.Browser);
+    }
+
+    [Fact]
+    public void NonHttp_UsesDefaultBrowser_WithoutProfileNorIncognito()
+    {
+        var config = Config();
+        config.Default = new RouteTarget { Browser = "edge", Profile = "Work", Incognito = true };
+
+        var decision = RuleEngine.Decide(config, [Proc(1, "a.exe")], "mailto:a@example.com");
+
+        Assert.Equal("edge", decision.Browser);
+        Assert.Null(decision.Profile);
+        Assert.False(decision.Incognito);
+    }
+
     [Fact]
     public void NonHttp_StillNoProfile_EvenIfUrlRuleWouldMatch()
     {

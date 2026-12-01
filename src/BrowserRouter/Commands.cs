@@ -28,9 +28,11 @@ internal static class Commands
                                                   (HKCU ; --machine : HKLM, admin, requis pour
                                                   apparaître dans Paramètres sur Windows 11 24H2+)
           browserrouter --unregister [--machine]     supprime cet enregistrement
-          browserrouter --list-profiles [<chemin>]   profils Chrome : dossier, nom, email
-                                                  (<chemin> : dossier "User Data" ou fichier "Local State")
-          browserrouter --test "<url>"               chaîne des parents + décision, sans lancer Chrome
+          browserrouter --list-profiles [<navigateur>|<chemin>]
+                                                  profils d'un navigateur (chrome, edge, brave, firefox ;
+                                                  défaut : celui de "default"), ou d'un dossier "User Data",
+                                                  d'un fichier "Local State" ou profiles.ini
+          browserrouter --test "<url>"               parents + décision + commande, sans lancer le navigateur
           browserrouter --config                     ouvre config.json avec l'application associée aux .json
           browserrouter --help
 
@@ -147,15 +149,67 @@ internal static class Commands
         return new CommandResult(0, text.ToString());
     }
 
+    /// <param name="argument">
+    /// Rien (navigateur par défaut), un nom de navigateur (chrome, edge, brave, firefox ou déclaré),
+    /// un dossier "User Data", un fichier "Local State" ou un fichier profiles.ini (Firefox).
+    /// </param>
     private static CommandResult ListProfiles(string? argument)
     {
-        string path = ChromeProfiles.ResolveLocalStatePath(argument);
+        RouterConfig config = TryLoadConfig();
+        string browserName = string.IsNullOrWhiteSpace(argument)
+            ? RuleEngine.DefaultTarget(config).Browser ?? Browsers.DefaultName
+            : argument.Trim();
+        BrowserTarget? browser = Browsers.Resolve(config, browserName);
+
+        string path;
+        if (browser is null)
+        {
+            path = argument!; // un chemin
+            browserName = Path.GetFileName(path).Equals(FirefoxProfiles.FileName, StringComparison.OrdinalIgnoreCase) ? "firefox" : Browsers.DefaultName;
+            if (Directory.Exists(path))
+                path = Path.Combine(path, browserName == "firefox" ? FirefoxProfiles.FileName : ChromeProfiles.LocalStateFileName);
+        }
+        else if (browser.Type == BrowserType.Firefox)
+        {
+            path = FirefoxProfiles.DefaultProfilesIniPath;
+        }
+        else
+        {
+            string? userData = Browsers.ChromiumUserDataDirectory(browser.Name);
+            if (userData is null)
+                return new CommandResult(1, $"Dossier des profils de « {browser.Name} » inconnu : browserrouter --list-profiles \"<dossier User Data>\"");
+            path = Path.Combine(userData, ChromeProfiles.LocalStateFileName);
+        }
+
         if (!File.Exists(path))
             return new CommandResult(1, $"Fichier introuvable : {path}");
-        // Chrome garde le fichier ouvert : lecture en partage.
+        string content = ReadShared(path);
+        bool firefox = browser?.Type == BrowserType.Firefox || browserName == "firefox";
+        return new CommandResult(0, firefox
+            ? FirefoxProfiles.Render(FirefoxProfiles.Parse(content), path)
+            : ChromeProfiles.Render(ChromeProfiles.Parse(content), path, browser?.Name));
+    }
+
+    /// <summary>Le navigateur garde ses fichiers ouverts : lecture en partage.</summary>
+    private static string ReadShared(string path)
+    {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(stream);
-        return new CommandResult(0, ChromeProfiles.Render(ChromeProfiles.Parse(reader.ReadToEnd()), path));
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>Config existante si lisible, sinon valeurs par défaut (sans créer de fichier).</summary>
+    private static RouterConfig TryLoadConfig()
+    {
+        try
+        {
+            string path = Path.Combine(ConfigLoader.DefaultDirectory, ConfigLoader.FileName);
+            return File.Exists(path) ? ConfigLoader.Parse(File.ReadAllText(path)) : new RouterConfig();
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
+        {
+            return new RouterConfig();
+        }
     }
 
     /// <summary>
@@ -206,15 +260,14 @@ internal static class Commands
         RouterConfig config = ConfigLoader.LoadOrCreate(ConfigLoader.DefaultDirectory);
         List<ProcessInfo> chain = ParentProcessResolver.GetChain(Environment.ProcessId);
         RouteDecision decision = RuleEngine.Decide(config, chain, url);
-        string chromePath = ChromeLauncher.ResolveChromePath(config.ChromePath);
-        return new CommandResult(0, RenderTest(configPath, config, chain, url, decision, chromePath));
+        return new CommandResult(0, RenderTest(configPath, config, chain, url, decision, Browsers.Plan(config, decision)));
     }
 
     public static string RenderTest(string configPath, RouterConfig config, IReadOnlyList<ProcessInfo> chain,
-        string url, RouteDecision decision, string chromePath)
+        string url, RouteDecision decision, LaunchPlan plan)
     {
         var text = new StringBuilder()
-            .AppendLine("BrowserRouter --test (dry-run : Chrome n'est pas lancé)")
+            .AppendLine("BrowserRouter --test (dry-run : le navigateur n'est pas lancé)")
             .AppendLine($"Config   : {configPath}")
             .AppendLine($"URL      : {url}")
             .AppendLine("Parents (du plus proche au plus lointain) :");
@@ -230,14 +283,23 @@ internal static class Commands
             text.AppendLine($"  {i + 1}. {process}  {process.Path ?? "(chemin inaccessible)"}{mark}");
         }
 
-        ProcessStartInfo startInfo = ChromeLauncher.BuildStartInfo(chromePath, decision.Profile, url, decision.Incognito);
+        ProcessStartInfo startInfo = Browsers.BuildStartInfo(plan, url);
+        string privateFlag = plan.Browser.Type switch
+        {
+            BrowserType.Edge => "--inprivate",
+            BrowserType.Firefox => "-private-window",
+            _ => "--incognito",
+        };
         text.AppendLine($"Appelant : {decision.Caller?.ToString() ?? "(aucun)"}")
-            .AppendLine($"Règle    : {decision.Reason}")
-            .AppendLine($"Profil   : {decision.Profile ?? "(aucun)"}")
-            .AppendLine($"Privée   : {(decision.Incognito ? "oui (--incognito)" : "non")}")
+            .AppendLine($"Règle    : {decision.Reason}");
+        if (plan.Warning is not null)
+            text.AppendLine($"Attention : {plan.Warning}");
+        text.AppendLine($"Navigateur : {plan.Browser.Name} ({plan.Browser.Type.ToString().ToLowerInvariant()})")
+            .AppendLine($"Profil   : {plan.Profile ?? "(aucun)"}")
+            .AppendLine($"Privée   : {(plan.Incognito ? $"oui ({privateFlag})" : "non")}")
             .Append($"Commande : {FormatCommandLine(startInfo)}");
-        if (!File.Exists(chromePath))
-            text.Append("  (chrome.exe introuvable)");
+        if (!File.Exists(plan.Browser.Path))
+            text.Append($"  ({Path.GetFileName(plan.Browser.Path)} introuvable)");
         return text.ToString();
     }
 

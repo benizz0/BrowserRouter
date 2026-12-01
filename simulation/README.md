@@ -50,7 +50,7 @@ Un seul petit exe (`tools\SimHelper`), copié sous plusieurs noms dans `C:\SimLo
   - `call --exec <browserrouter.exe> <url>` : lance le routeur en enfant direct.
   - `call --cmd <browserrouter.exe> <url>` : via `cmd.exe /c` (parent intermédiaire, étape 2).
   - `call --shell <url>` : `ShellExecute`, passe par le navigateur par défaut. Template `Chrome` uniquement : `setup.ps1` y lance `browserrouter --register --machine` (l'utilisateur de la sandbox est administrateur ; HKLM est nécessaire pour apparaître dans Paramètres sur Windows 11 24H2+) et ouvre les paramètres, il reste à choisir BrowserRouter pour HTTP/HTTPS à la main.
-- **faux Chrome** (`chrome.exe`) : écrit ses arguments en JSON dans `%FAKECHROME_LOG%`.
+- **faux navigateurs** (`chrome.exe`, `msedge.exe`, `firefox.exe`) : écrivent leurs arguments en JSON dans `%FAKECHROME_LOG%`. Le scénario `Basic` déclare Edge et Firefox dans `browsers` avec ces chemins.
 
 ## Ajouter un cas
 
@@ -63,12 +63,13 @@ Dans `scenarios\basic.json`, section `cases` :
   "mode": "exec",                     // exec | cmd | shell | dryrun (browserrouter --test, sans caller)
   "url": "https://example.com/?code=X",
   "expectProfile": "Profile 2",       // null = Chrome sans --profile-directory
-  "expectIncognito": false,           // optionnel : true = --incognito attendu
+  "expectBrowser": "msedge.exe",      // optionnel : chrome.exe (défaut), msedge.exe ou firefox.exe
+  "expectIncognito": false,           // optionnel : true = fenêtre privée attendue
   "skip": "raison"                    // optionnel : cas pas encore supporté
 }
 ```
 
-Vérifié pour chaque cas : profil reçu par le faux Chrome, URL intacte derrière `--single-argument`, et **aucun fichier autre que `config.json`** dans `%APPDATA%\BrowserRouter` (vie privée : pas de log, pas d'historique).
+Vérifié pour chaque cas : navigateur lancé, profil reçu (`--profile-directory` ou `-P`), fenêtre privée (`--incognito`, `--inprivate` ou `-private-window`), URL intacte en dernier argument (derrière `--single-argument`, `-url` ou `-private-window`), et **aucun fichier autre que `config.json`** dans `%APPDATA%\BrowserRouter` (vie privée : pas de log, pas d'historique).
 En mode `dryrun`, on vérifie à la place que la sortie de `--test` (lue par un pipe) affiche le profil attendu, que Chrome n'est pas lancé, et la même absence de fichier.
 
 ## Limites

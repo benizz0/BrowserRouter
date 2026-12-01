@@ -1,11 +1,13 @@
 namespace BrowserRouter;
 
-/// <param name="Profile">Dossier de profil Chrome, ou null = Chrome sans --profile-directory.</param>
+/// <param name="Profile">Profil du navigateur, ou null = le navigateur ouvre son dernier profil utilisé.</param>
 /// <param name="RuleIndex">Index de la règle appliquée, -1 si aucune.</param>
 /// <param name="Reason">Texte court affiché par --test.</param>
 /// <param name="Caller">Appelant retenu : premier ancêtre non ignoré, null si aucun.</param>
-/// <param name="Incognito">Navigation privée (--incognito), seulement si la règle appliquée le demande.</param>
-internal sealed record RouteDecision(string? Profile, int RuleIndex, string Reason, ProcessInfo? Caller = null, bool Incognito = false);
+/// <param name="Incognito">Navigation privée, si la règle appliquée (ou "default") le demande.</param>
+/// <param name="Browser">Nom du navigateur choisi (null = chrome).</param>
+internal sealed record RouteDecision(string? Profile, int RuleIndex, string Reason, ProcessInfo? Caller = null,
+    bool Incognito = false, string? Browser = null);
 
 internal static class RuleEngine
 {
@@ -16,13 +18,17 @@ internal static class RuleEngine
     /// <summary>
     /// 1. Appelant = premier processus de <paramref name="chain"/> (plus proche d'abord) absent de ignoredParents.
     /// 2. Première règle qui correspond, dans l'ordre du fichier. process et urlContains : ET logique.
-    /// 3. Sinon defaultProfile. URL non http(s) : pas de profil.
+    /// 3. Sinon la cible "default". URL non http(s) : navigateur par défaut, sans profil ni navigation privée.
+    /// Navigateur d'une règle absent = navigateur de "default". Profil absent = aucun (pas d'héritage :
+    /// les noms de profils diffèrent d'un navigateur à l'autre).
     /// </summary>
     public static RouteDecision Decide(RouterConfig config, IReadOnlyList<ProcessInfo> chain, string? url)
     {
         ProcessInfo? caller = FindCaller(chain, config.IgnoredParents);
+        RouteTarget fallback = DefaultTarget(config);
+        string? defaultBrowser = NullIfEmpty(fallback.Browser);
         if (!IsWebUrl(url))
-            return new RouteDecision(null, -1, "non-http", caller);
+            return new RouteDecision(null, -1, "non-http", caller, Browser: defaultBrowser);
 
         for (int i = 0; i < config.Rules.Count; i++)
         {
@@ -35,11 +41,16 @@ internal static class RuleEngine
                 continue;
             if (hasUrl && !url!.Contains(rule.UrlContains!.Trim(), StringComparison.OrdinalIgnoreCase))
                 continue;
-            return new RouteDecision(NullIfEmpty(rule.Profile), i, DescribeRule(i, rule), caller, rule.Incognito);
+            return new RouteDecision(NullIfEmpty(rule.Profile), i, DescribeRule(i, rule), caller, rule.Incognito,
+                NullIfEmpty(rule.Browser) ?? defaultBrowser);
         }
 
-        return new RouteDecision(NullIfEmpty(config.DefaultProfile), -1, "default", caller);
+        return new RouteDecision(NullIfEmpty(fallback.Profile), -1, "default", caller, fallback.Incognito, defaultBrowser);
     }
+
+    /// <summary>Cible "default" ; à défaut, ancien format : defaultProfile dans Chrome.</summary>
+    public static RouteTarget DefaultTarget(RouterConfig config) =>
+        config.Default ?? new RouteTarget { Profile = config.DefaultProfile };
 
     public static ProcessInfo? FindCaller(IReadOnlyList<ProcessInfo> chain, IReadOnlyList<string>? ignoredParents)
     {
@@ -70,6 +81,8 @@ internal static class RuleEngine
             text += $" process={rule.Process}";
         if (!string.IsNullOrWhiteSpace(rule.UrlContains))
             text += $" urlContains={rule.UrlContains}";
+        if (!string.IsNullOrWhiteSpace(rule.Browser))
+            text += $" browser={rule.Browser}";
         if (rule.Incognito)
             text += " incognito";
         return text;

@@ -4,7 +4,7 @@ Guide for coding agents working on this repository. User-facing docs: [README.md
 
 ## What this is
 
-`browserrouter.exe` (command `browserrouter`, `AssemblyName` = `browserrouter`): a Windows `http`/`https` handler registered as the default browser. It finds the calling process (parent), picks a Chrome profile from rules in `%APPDATA%\BrowserRouter\config.json`, and starts Chrome with `--profile-directory`. It runs on **every link click**, so startup time and robustness come first.
+`browserrouter.exe` (command `browserrouter`, `AssemblyName` = `browserrouter`): a Windows `http`/`https` handler registered as the default browser. It finds the calling process (parent), picks a target (browser, profile, private window) from rules in `%APPDATA%\BrowserRouter\config.json`, and starts that browser (Chrome, Edge, Brave, Firefox, or any declared Chromium derivative). It runs on **every link click**, so startup time and robustness come first.
 
 ## Commands
 
@@ -41,14 +41,19 @@ Always run `dotnet test` before you finish. Run the `Basic` sandbox scenario whe
 
 ## Security / behavior invariants (do not break)
 
-1. **Never lose a click:** on any error or a non-`http(s)` URL, still start Chrome (without a profile). `Program.Main` must not throw.
+1. **Never lose a click:** on any error, unknown browser or failed launch, still open the link: requested target → `default` browser without profile → Chrome without profile (`Browsers.Plan` / `Browsers.FallbackPlans`). Non-`http(s)` URLs go to the default browser without profile or private window. `Program.Main` must not throw.
 2. **Never `ShellExecute` the URL:** the router *is* the default browser, so it would loop.
-3. **Chrome arguments:** order is `--profile-directory=<p>` (optional), `--incognito` (only when the matched rule has `"incognito": true`; never for the default profile or non-http URLs), then `--single-argument <url>`. The URL always goes last, after `--single-argument`, so a URL can never inject Chrome flags. Use `ProcessStartInfo.ArgumentList`, never string concatenation.
+3. **Browser arguments** (built only in `Browsers.BuildStartInfo` / `ChromeLauncher.BuildStartInfo`):
+   - Chrome type (Chrome, Brave, Vivaldi, Chromium): `--profile-directory=<p>` (optional), `--incognito` (optional), `--single-argument <url>`.
+   - Edge: same with `--inprivate`.
+   - Firefox: `-P <name>` (optional), then `-private-window <url>` or `-osint -url <url>`. Firefox has no `--single-argument`: only a validated `http(s)` URL (`RuleEngine.IsWebUrl`) is ever passed to it, never anything else.
+   - Private window only when the matched rule (or `default`) has `"incognito": true`; never for non-http URLs. For Chrome/Edge the URL always goes last, after `--single-argument`, so a URL can never inject Chrome flags. Use `ProcessStartInfo.ArgumentList`, never string concatenation.
 4. **Privacy — no logging:** the router writes nothing to disk per click (no log, no history, no telemetry, no network). The only file it creates is `config.json`. URLs and caller processes are personal data: do not add a log file, debug trace, crash dump or "last decision" cache, even sanitized or opt-in, without the owner's explicit request. Diagnostics go through `--test` (on demand, console only). The `Basic` sandbox scenario fails if any file other than `config.json` appears in `%APPDATA%\BrowserRouter`.
 5. **Registration:** HKCU by default (no admin). HKLM only on explicit request: `--register --machine` / `--unregister --machine` (admin) and `install.ps1 -AllUsers` (one UAC prompt, `C:\Program Files\BrowserRouter`, machine `PATH`, then removes any per-user install to avoid a duplicate entry). Reason: Windows 11 24H2+ Settings > Default apps hides browsers registered only in HKCU, even though the shell lists them. `install.ps1` edits `Path` raw in the registry (keeps `REG_EXPAND_SZ` and unexpanded `%VARS%`) and adds/removes only its own directory. Register only `http`/`https` (no file associations). Never write or bypass `UserChoice` (protected by a hash): open `ms-settings:defaultapps` and let the user choose.
 6. **Rules:** the first match in file order wins. Process matching is case-insensitive, by name (with or without `.exe`) or by full path.
 7. **Caller:** the first process of the parent chain (nearest first, `ParentProcessResolver.DefaultMaxDepth` = 4 levels) that is not in `ignoredParents`. `process` rules match the caller only, not farther ancestors. `urlContains` is a case-insensitive substring of the full URL. `process` + `urlContains` in one rule = AND. A rule with neither condition is skipped.
 8. **Commands:** only exact names (`--register`, `--unregister`, `--list-profiles`, `--test`, `--config`, `--help`/`-h`/`/?`) are commands (`Commands.Identify`). Anything else is routed as a URL. Command output goes through `ConsoleOutput` (redirected handle, then parent console via `AttachConsole`, then `MessageBox`), never `Console.WriteLine`: the exe has no console. `--test` never starts Chrome and writes nothing. Registry tests write only under `HKCU\Software\BrowserRouterTests\<guid>`. `--config` opens `config.json` through the shell's default verb for `.json` (never a hard-coded editor such as notepad), falls back to `openas`, and never overwrites an existing file. Tests must not run `--config` itself (it would open an editor).
+9. **Target resolution:** a rule's `browser`, `profile`, `incognito` and the whole `default` object are optional. Rule without `browser` → browser of `default` (then `chrome`). Rule without `profile` → no profile (never inherited from `default`: profile names differ per browser). `default` absent → legacy `defaultProfile` in Chrome. Legacy `chromePath` = path of the `chrome` browser. Built-in browsers (`chrome`, `edge`, `brave`, `firefox`) need no declaration; paths: declared `path` → `App Paths` registry → Program Files / LocalAppData.
 
 ## Layout
 
@@ -62,8 +67,8 @@ simulation/
   templates/*.wsb.template    Windows Sandbox configs with {{SIM_ROOT}} / {{RESULTS_DIR}} placeholders
   New-Sandbox.ps1, build.ps1  host-side scripts
   scripts/*.ps1               run INSIDE the sandbox
-  scenarios/*.json            router config + test cases (caller, mode, url, expectProfile, expectIncognito, skip)
-  tools/SimHelper/            fake caller (renamed Postman.exe…) and fake chrome.exe
+  scenarios/*.json            router config + test cases (caller, mode, url, expectBrowser, expectProfile, expectIncognito, skip)
+  tools/SimHelper/            fake caller (renamed Postman.exe…) and fake chrome.exe / msedge.exe / firefox.exe
 ```
 
 Generated and ignored: `publish/`, `simulation/out`, `simulation/generated`, `simulation/results`, `simulation/installers/*`.

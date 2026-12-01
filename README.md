@@ -1,8 +1,8 @@
 # BrowserRouter
 
-Navigateur par défaut « aiguilleur » pour Windows : chaque lien `http`/`https` s'ouvre dans le **bon profil Chrome selon l'application qui l'a demandé**.
+Navigateur par défaut « aiguilleur » pour Windows : chaque lien `http`/`https` s'ouvre dans le **bon navigateur et le bon profil selon l'application qui l'a demandé**, ou selon l'URL.
 
-Cas typique : Postman, VS Code ou un autre outil lance son flux OAuth via `ShellExecute`. Le lien part vers le navigateur par défaut, et Chrome l'ouvre dans le dernier profil utilisé, rarement le bon. BrowserRouter est enregistré comme navigateur par défaut : il identifie le processus appelant, choisit le profil d'après tes règles, puis lance Chrome avec le bon `--profile-directory`.
+Cas typique : Postman, VS Code ou un autre outil lance son flux OAuth via `ShellExecute`. Le lien part vers le navigateur par défaut, qui l'ouvre dans le dernier profil utilisé, rarement le bon. BrowserRouter est enregistré comme navigateur par défaut : il identifie le processus appelant, choisit la cible d'après tes règles (navigateur, profil, navigation privée), puis lance le navigateur avec les bonnes options.
 
 ```
 Postman.exe ──ShellExecute──▶ browserrouter "https://…" ──▶ chrome.exe --profile-directory="Profile 2" --single-argument "https://…"
@@ -11,14 +11,15 @@ Postman.exe ──ShellExecute──▶ browserrouter "https://…" ──▶ ch
 ## Fonctionnalités
 
 - **Règles par application** (`process` : nom d'exe ou chemin complet) et/ou **par URL** (`urlContains`), combinables. La première règle qui correspond l'emporte.
+- **Plusieurs navigateurs** : Chrome, Edge, Brave, Firefox, et tout dérivé de Chromium (Vivaldi, Chromium…) déclaré par son chemin. Le chemin de chaque navigateur est détecté automatiquement.
+- **Cible par règle, toute facultative** : navigateur, profil, navigation privée. Une cible **par défaut** s'applique quand aucune règle ne correspond.
 - **Remontée des parents** (4 niveaux) avec une liste de processus intermédiaires à ignorer (`cmd.exe`, `rundll32.exe`…).
-- **Navigation privée** par règle (`"incognito": true`), avec ou sans profil.
 - **Aucune trace** : rien n'est écrit sur disque à chaque clic, rien n'est envoyé sur le réseau.
 - **Rapide** : exe natif de 3 Mo (Native AOT), environ 30 ms par clic.
 - **Commandes** pour l'installer et le régler : `--register`, `--list-profiles`, `--config`, `--test` (simulation d'une décision).
-- **Un clic n'est jamais perdu** : en cas d'erreur ou de lien non `http(s)`, Chrome s'ouvre quand même, sans profil.
+- **Un clic n'est jamais perdu** : si le navigateur demandé est inconnu ou ne démarre pas, BrowserRouter se replie sur la cible par défaut, puis sur Chrome sans profil.
 
-Windows 10/11 x64, Google Chrome. Les autres navigateurs ne sont pas pris en charge (voir [Limites](#limites-connues)).
+Windows 10/11 x64.
 
 ## Démarrage rapide
 
@@ -32,9 +33,11 @@ build\install.ps1 -AllUsers
 
 1. **Installation :** `install.ps1 -AllUsers` publie l'exe, le copie dans `C:\Program Files\BrowserRouter\`, ajoute ce dossier au PATH machine et enregistre BrowserRouter comme navigateur (une invite UAC). Il retire aussi une éventuelle installation par utilisateur.
 2. **Navigateur par défaut :** dans la page **Paramètres > Applications par défaut > BrowserRouter** qui s'ouvre, choisis BrowserRouter pour **HTTP** et **HTTPS**. Windows protège ce choix (hash `UserChoice`) : il est forcément manuel, et BrowserRouter ne le contourne pas.
-3. **Profils :** dans un nouveau terminal, liste les profils Chrome :
+3. **Profils :** dans un nouveau terminal, liste les profils de chaque navigateur utilisé :
    ```powershell
-   browserrouter --list-profiles
+   browserrouter --list-profiles chrome
+   browserrouter --list-profiles edge
+   browserrouter --list-profiles firefox
    ```
 4. **Règles :** ouvre la configuration avec l'éditeur associé aux `.json`. Elle est créée à partir d'un modèle commenté si elle n'existe pas.
    ```powershell
@@ -57,29 +60,53 @@ build\install.ps1 -AllUsers
 
 ```jsonc
 {
-  // Chemin de chrome.exe (détecté au premier lancement).
-  "chromePath": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  // Navigateurs : chrome, edge, brave et firefox sont connus d'office, avec un chemin détecté
+  // automatiquement. N'en déclarer un que pour changer son chemin, ou pour en ajouter un autre.
+  "browsers": {
+    "firefox": { "type": "firefox", "path": "D:\\Apps\\Mozilla Firefox\\firefox.exe" },
+    "vivaldi": { "type": "chrome", "path": "C:\\Program Files\\Vivaldi\\Application\\vivaldi.exe" }
+  },
 
-  // Profil utilisé quand aucune règle ne correspond. "" = Chrome sans --profile-directory.
-  "defaultProfile": "Default",
+  // Cible quand aucune règle ne correspond. Chaque champ est facultatif.
+  "default": { "browser": "chrome", "profile": "Default" },
 
   // Processus intermédiaires sautés en remontant les parents.
   "ignoredParents": ["cmd.exe", "rundll32.exe", "explorer.exe"],
 
-  // "profile" = NOM DU DOSSIER du profil Chrome, pas le nom affiché :
-  //   - browserrouter --list-profiles      (dossier, nom affiché, email de tous les profils)
-  //   - ou chrome://version dans le profil voulu : dernier dossier de "Chemin d'accès au profil"
-  //     (ex. ...\Google\Chrome\User Data\Profile 2  ->  "Profile 2")
+  // Conditions : "process" et/ou "urlContains" (au moins une).
+  // Cible : "browser", "profile", "incognito", toutes facultatives.
   "rules": [
     { "process": "Postman.exe", "urlContains": "/admin", "profile": "Profile 5" },
     { "process": "Postman.exe", "profile": "Profile 2" },
     { "process": "Code.exe", "profile": "Profile 3" },
-    { "urlContains": "login.microsoftonline.com", "profile": "Profile 4" },
-    { "urlContains": "banque.example.com", "incognito": true },
-    { "process": "C:\\Tools\\MyApp\\MyApp.exe", "profile": "Profile 6" }
+    { "process": "Teams.exe", "browser": "edge", "profile": "Default" },
+    { "urlContains": "intranet.example.com", "browser": "edge" },
+    { "urlContains": "banque.example.com", "browser": "firefox", "incognito": true },
+    { "urlContains": "jira.example.com", "browser": "firefox", "profile": "travail" },
+    { "urlContains": "login.microsoftonline.com", "profile": "Profile 4" }
   ]
 }
 ```
+
+### Cible d'une règle et cible par défaut
+
+Une règle et `default` ont les mêmes champs de cible, **tous facultatifs** :
+
+| Champ | Absent | Valeur |
+|---|---|---|
+| `browser` | règle : navigateur de `default` ; `default` : `chrome` | `chrome`, `edge`, `brave`, `firefox`, ou un nom déclaré dans `browsers` |
+| `profile` | le navigateur ouvre son **dernier profil utilisé** (pas d'héritage de `default`, car les noms de profils diffèrent d'un navigateur à l'autre) | voir ci-dessous |
+| `incognito` | `false` | `true` = navigation privée |
+
+**Valeur de `profile` :**
+- **Chrome, Edge, Brave :** le **nom du dossier** du profil, pas son nom affiché. Pour le trouver : `browserrouter --list-profiles chrome` (ou `edge`, `brave`), ou `chrome://version` (`edge://version`, `brave://version`) dans le profil voulu, dernier dossier de « Chemin d'accès au profil ». Par exemple, `…\User Data\Profile 2` donne `"Profile 2"`.
+- **Firefox :** le **nom** du profil (`about:profiles`, ou `browserrouter --list-profiles firefox`).
+
+**Navigation privée selon le navigateur :** Chrome et Brave `--incognito`, Edge `--inprivate`, Firefox `-private-window`. Si une stratégie d'entreprise la désactive (par exemple `IncognitoModeAvailability`), le navigateur ouvre une fenêtre normale.
+
+**Ancien format :** `chromePath` et `defaultProfile` restent acceptés. `defaultProfile` n'est utilisé que si `default` est absent.
+
+### Autres réglages
 
 - **Appelant :** le routeur remonte jusqu'à 4 parents, du plus proche au plus lointain. L'appelant est le premier qui ne figure pas dans `ignoredParents`. Exemple : dans `Postman.exe → cmd.exe → browserrouter.exe`, l'appelant est `Postman.exe`.
 - **`ignoredParents` :** processus intermédiaires à sauter, avec la même syntaxe que `process`. Si la clé est absente, la liste par défaut est `cmd.exe`, `rundll32.exe`, `explorer.exe`. Si une app passe par un helper (`node.exe`, `python.exe`…), ajouter ce helper ici. `[]` désactive la liste.
@@ -87,9 +114,10 @@ build\install.ps1 -AllUsers
 - **`process` :** nom d'exe (`Postman.exe` ou `Postman`) ou chemin complet, insensible à la casse. Comparé à l'appelant uniquement.
 - **`urlContains` :** sous-chaîne de l'URL complète, insensible à la casse. Une règle `urlContains` seule s'applique quel que soit l'appelant.
 - **`process` + `urlContains` dans une même règle :** les deux doivent correspondre. Une règle sans aucune des deux conditions est ignorée.
-- **`"incognito": true` :** navigation privée (`--incognito`). Sans `profile`, la fenêtre privée de Chrome sans profil imposé ; avec `profile`, la fenêtre privée de ce profil. Si une stratégie d'entreprise désactive la navigation privée (`IncognitoModeAvailability`), Chrome ouvre une fenêtre normale.
-- **Aucune règle ne correspond :** `defaultProfile`. S'il est vide, Chrome s'ouvre sans `--profile-directory`.
-- **`chromePath` :** s'il est absent ou invalide, Chrome est cherché dans Program Files puis dans `%LOCALAPPDATA%`.
+- **Aucune règle ne correspond :** cible `default`.
+- **Navigateur inconnu dans une règle :** repli sur la cible `default`. `browserrouter --test` le signale.
+- **Chemin des navigateurs :** `path` s'il existe. Sinon, le chemin enregistré par l'installeur du navigateur (`App Paths`), puis Program Files et `%LOCALAPPDATA%`.
+- **Lien non `http(s)` :** il s'ouvre dans le navigateur par défaut, sans profil ni navigation privée. Firefox n'a pas d'équivalent de `--single-argument` : seules les URL `http(s)` lui sont transmises.
 - **Éditeur :** les éditeurs en mode JSON strict signalent les commentaires comme des erreurs. Le fichier reste valide pour BrowserRouter. Dans VS Code : `"files.associations": { "**/BrowserRouter/config.json": "jsonc" }`.
 
 ## Commandes
@@ -99,9 +127,9 @@ build\install.ps1 -AllUsers
 | `browserrouter "<url>"` | routage normal (c'est ce que Windows appelle à chaque clic) |
 | `--register [--machine]` | enregistre BrowserRouter comme navigateur pour `http`/`https` : ProgID `BrowserRouterURL`, `Software\Clients\StartMenuInternet\BrowserRouter`, `RegisteredApplications`. Dans HKCU par défaut, dans HKLM avec `--machine` (administrateur). Ouvre ensuite les paramètres si BrowserRouter n'est pas encore le navigateur par défaut |
 | `--unregister [--machine]` | supprime uniquement ces clés, dans la même ruche |
-| `--list-profiles [<chemin>]` | profils Chrome (dossier, nom affiché, email) lus dans `Local State`. `<chemin>` : un dossier `User Data` ou un fichier `Local State` |
+| `--list-profiles [<navigateur>\|<chemin>]` | profils d'un navigateur : `chrome`, `edge` ou `brave` (dossier, nom affiché, email, lus dans `Local State`), ou `firefox` (nom et dossier, lus dans `profiles.ini`). Sans argument : le navigateur de `default`. Accepte aussi un dossier `User Data`, un fichier `Local State` ou un fichier `profiles.ini` |
 | `--config` | ouvre `config.json` avec l'application associée aux `.json` (« Ouvrir avec » sinon). Crée le modèle commenté s'il manque et indique si le JSON est valide |
-| `--test "<url>"` | affiche les parents (ignorés, appelant), la règle, le profil, la navigation privée et la commande Chrome, sans lancer Chrome |
+| `--test "<url>"` | affiche les parents (ignorés, appelant), la règle, le navigateur, le profil, la navigation privée et la commande exacte, sans lancer le navigateur |
 | `--help` | aide |
 
 `browserrouter.exe` n'a pas de fenêtre console (`WinExe`). Depuis PowerShell, ajouter `| Out-Host` pour attendre la fin et récupérer la sortie. Une sortie redirigée est écrite en UTF-8. Lancée par double-clic, une commande affiche son résultat dans une boîte de dialogue.
@@ -136,7 +164,7 @@ simulation\New-Sandbox.ps1 -Template Basic -Build -Launch   # tests de bout en b
 | `single-r2r-trim` | + trimming | 16,5 Mo | 63 ms |
 | **`aot`** (défaut) | Native AOT | **3 Mo** | **32 ms** |
 
-Les temps sont ceux de `browserrouter --test <url>`, soit le travail d'un clic sans lancer Chrome, mesurés de la création du processus à sa fin (i5-1335U, Windows 11). Méthode et résultats : [docs/benchmark.md](docs/benchmark.md). Sans les outils C++ : `build\publish.ps1 -Variant single-r2r-trim`.
+Les temps sont ceux de `browserrouter --test <url>`, soit le travail d'un clic sans lancer le navigateur, mesurés de la création du processus à sa fin (i5-1335U, Windows 11). Méthode et résultats : [docs/benchmark.md](docs/benchmark.md). Sans les outils C++ : `build\publish.ps1 -Variant single-r2r-trim`.
 
 - **ReadyToRun seul** n'apporte presque rien : le framework .NET est déjà précompilé.
 - **Le trimming** gagne environ 15 ms.
@@ -153,7 +181,9 @@ src/BrowserRouter/        browserrouter.exe (WinExe, net8.0-windows)
   ChromeProfiles          lecture de Local State
   ParentProcessResolver   chaîne des parents (NtQueryInformationProcess, repli Toolhelp32)
   RuleEngine              appelant (ignoredParents) + choix du profil
-  ChromeLauncher          ligne de commande Chrome
+  Browsers                navigateurs connus/déclarés, chemins, ligne de commande par type, replis
+  ChromeLauncher          ligne de commande Chrome / Edge (--single-argument)
+  FirefoxProfiles         lecture de profiles.ini
   Config                  modèle + System.Text.Json source-generated
   NativeMethods           P/Invoke (LibraryImport)
 tests/BrowserRouter.Tests xUnit
@@ -172,7 +202,7 @@ simulation/               Windows Sandbox : templates .wsb, scripts, scénarios,
 
 ## Limites connues
 
-- **Chrome uniquement :** Chromium, Brave et Vivaldi acceptent les mêmes options via `chromePath`. Edge ignore `--incognito` (il attend `--inprivate`). Firefox n'est pas pris en charge.
+- **Firefox et profils :** `-P <profil>` ouvre une autre instance si ce profil n'est pas déjà lancé. Avec un profil verrouillé, Firefox peut afficher son gestionnaire de profils.
 - **WAM / WebView2 :** les apps qui s'authentifient via Web Account Manager (Office, Teams, comptes Microsoft intégrés) ou une WebView2 embarquée n'ouvrent pas de navigateur : il n'y a rien à router.
 - **Apps UWP / packagées :** le lien passe par un broker système. Le parent vu est alors `svchost.exe`, `RuntimeBroker.exe` ou `explorer.exe`, pas l'app. Une règle `urlContains` reste possible.
 - **Parent déjà terminé :** si un intermédiaire (`cmd.exe /c start …`) s'est fermé avant la lecture, la chaîne s'arrête là. Le routeur retombe alors sur `urlContains` ou sur `defaultProfile`.

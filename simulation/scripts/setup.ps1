@@ -78,7 +78,9 @@ try {
     foreach ($caller in $data.callers) {
         Copy-Item $helper (Join-Path $callersDir $caller) -Force
     }
-    Copy-Item $helper (Join-Path $fakeChromeDir 'chrome.exe') -Force
+    foreach ($fakeBrowser in 'chrome.exe', 'msedge.exe', 'firefox.exe') {
+        Copy-Item $helper (Join-Path $fakeChromeDir $fakeBrowser) -Force
+    }
 
     # 3. Router config
     if ($Scenario -eq 'Chrome') {

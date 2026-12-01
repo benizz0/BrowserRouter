@@ -1,13 +1,15 @@
 <#
-  Runs the cases of a scenario file against browserrouter.exe + fake chrome.exe and writes report.txt.
+  Runs the cases of a scenario file against browserrouter.exe + fake browsers and writes report.txt.
   Windows PowerShell 5.1 compatible, ASCII-only. Normally called by setup.ps1 inside the sandbox.
 
   For each case:
-    caller (renamed SimHelper) -> browserrouter <url> -> fake chrome.exe (appends its args to FAKECHROME_LOG)
+    caller (renamed SimHelper) -> browserrouter <url> -> fake chrome.exe / msedge.exe / firefox.exe
+    (SimHelper copies that append their args to FAKECHROME_LOG)
   Checks:
-    - fake chrome received --profile-directory=<expectProfile> (or none when expectProfile is null)
-    - --incognito is passed only when expectIncognito is true
-    - the URL is passed after --single-argument, unchanged
+    - the expected browser exe was started (expectBrowser, default chrome.exe)
+    - profile: --profile-directory=<p> (Chrome/Edge) or -P <p> (Firefox), none when expectProfile is null
+    - private window only when expectIncognito: --incognito / --inprivate / -private-window
+    - the URL is passed last and unchanged (after --single-argument, -url or -private-window)
     - privacy: nothing but config.json is written to %APPDATA%\BrowserRouter (no log, no history)
 #>
 param(
@@ -90,29 +92,48 @@ foreach ($case in $data.cases) {
     }
 
     $actualProfile = $null
+    $actualExe = $null
     if (-not $entry) {
-        $errors.Add('fake chrome was not started')
+        $errors.Add('fake browser was not started')
     }
     else {
-        $chromeArgs = @($entry.args)
-        $profileArg = $chromeArgs | Where-Object { $_ -like '--profile-directory=*' } | Select-Object -First 1
-        if ($profileArg) { $actualProfile = $profileArg.Substring('--profile-directory='.Length) }
+        $browserArgs = @($entry.args)
+        $actualExe = Split-Path $entry.exe -Leaf
+        $expectedExe = if ($case.expectBrowser) { $case.expectBrowser } else { 'chrome.exe' }
+        if ($actualExe -ne $expectedExe) { $errors.Add(("browser: expected {0}, got {1}" -f $expectedExe, $actualExe)) }
+        $wantIncognito = [bool]$case.expectIncognito
+
+        if ($actualExe -eq 'firefox.exe') {
+            # Firefox: [-P <profile>] then -private-window <url> or -osint -url <url>; the URL is always last.
+            $p = [Array]::IndexOf($browserArgs, '-P')
+            if ($p -ge 0) { $actualProfile = $browserArgs[$p + 1] }
+            $hasIncognito = [Array]::IndexOf($browserArgs, '-private-window') -ge 0
+            $urlFlag = if ($hasIncognito) { '-private-window' } else { '-url' }
+            $u = [Array]::IndexOf($browserArgs, $urlFlag)
+            if (-not $hasIncognito -and [Array]::IndexOf($browserArgs, '-osint') -lt 0) { $errors.Add('-osint missing') }
+            if ($u -lt 0 -or $u -ne $browserArgs.Count - 2) { $errors.Add("$urlFlag must be the second to last argument") }
+            elseif ($browserArgs[$u + 1] -cne $case.url) { $errors.Add(("url changed: '{0}'" -f $browserArgs[$u + 1])) }
+        }
+        else {
+            # Chrome / Edge: [--profile-directory=<p>] [--incognito | --inprivate] --single-argument <url>.
+            $profileArg = $browserArgs | Where-Object { $_ -like '--profile-directory=*' } | Select-Object -First 1
+            if ($profileArg) { $actualProfile = $profileArg.Substring('--profile-directory='.Length) }
+            $privateFlag = if ($actualExe -eq 'msedge.exe') { '--inprivate' } else { '--incognito' }
+            $hasIncognito = [Array]::IndexOf($browserArgs, $privateFlag) -ge 0
+            $index = [Array]::IndexOf($browserArgs, '--single-argument')
+            if ($index -lt 0 -or $index -ne $browserArgs.Count - 2) {
+                $errors.Add('--single-argument must be the second to last argument')
+            }
+            elseif ($browserArgs[$index + 1] -cne $case.url) {
+                $errors.Add(("url changed: '{0}'" -f $browserArgs[$index + 1]))
+            }
+        }
+
         if ($actualProfile -ne $case.expectProfile) {
             $errors.Add(("profile: expected '{0}', got '{1}'" -f $case.expectProfile, $actualProfile))
         }
-
-        $hasIncognito = [Array]::IndexOf($chromeArgs, '--incognito') -ge 0
-        $wantIncognito = [bool]$case.expectIncognito
         if ($hasIncognito -ne $wantIncognito) {
-            $errors.Add(("incognito: expected {0}, got {1}" -f $wantIncognito, $hasIncognito))
-        }
-
-        $index = [Array]::IndexOf($chromeArgs, '--single-argument')
-        if ($index -lt 0 -or $index -ne $chromeArgs.Count - 2) {
-            $errors.Add('--single-argument must be the second to last argument')
-        }
-        elseif ($chromeArgs[$index + 1] -cne $case.url) {
-            $errors.Add(("url changed: '{0}'" -f $chromeArgs[$index + 1]))
+            $errors.Add(("private window: expected {0}, got {1}" -f $wantIncognito, $hasIncognito))
         }
     }
 
@@ -120,8 +141,8 @@ foreach ($case in $data.cases) {
     if ($unexpected.Count -gt 0) { $errors.Add(("files written in {0}: {1}" -f $dataDir, ($unexpected -join ', '))) }
 
     if ($errors.Count -eq 0) {
-        $suffix = if ($case.expectIncognito) { ' incognito' } else { '' }
-        $lines.Add(("PASS  {0}  profile={1}{2}" -f $case.name, $actualProfile, $suffix))
+        $suffix = if ($case.expectIncognito) { ' private' } else { '' }
+        $lines.Add(("PASS  {0}  {1} profile={2}{3}" -f $case.name, $actualExe, $actualProfile, $suffix))
         $passed++
     }
     else {

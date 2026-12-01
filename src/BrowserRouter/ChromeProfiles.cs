@@ -44,9 +44,11 @@ internal static class ChromeProfiles
         return profiles;
     }
 
-    public static string Render(IReadOnlyList<ChromeProfile> profiles, string localStatePath)
+    /// <param name="browserName">Navigateur à citer dans l'exemple de règle (rien pour chrome).</param>
+    public static string Render(IReadOnlyList<ChromeProfile> profiles, string localStatePath, string? browserName = null)
     {
-        var text = new StringBuilder().AppendLine($"Profils Chrome ({localStatePath})").AppendLine();
+        string title = string.IsNullOrEmpty(browserName) ? "Chrome" : char.ToUpperInvariant(browserName[0]) + browserName[1..];
+        var text = new StringBuilder().AppendLine($"Profils {title} ({localStatePath})").AppendLine();
         if (profiles.Count == 0)
             return text.AppendLine("Aucun profil trouvé.").ToString().TrimEnd();
 
@@ -65,7 +67,11 @@ internal static class ChromeProfiles
         ChromeProfile example = profiles.FirstOrDefault(p => p.Directory != "Default") ?? profiles[0];
         text.AppendLine()
             .AppendLine("Règle pour config.json (la valeur de \"profile\" est le dossier) :")
-            .Append("  { \"process\": \"Postman.exe\", \"profile\": \"").Append(example.Directory).Append("\" }");
+            .Append("  { \"process\": \"Postman.exe\", ")
+            .Append(string.IsNullOrEmpty(browserName) || browserName.Equals(Browsers.DefaultName, StringComparison.OrdinalIgnoreCase)
+                ? ""
+                : $"\"browser\": \"{browserName}\", ")
+            .Append("\"profile\": \"").Append(example.Directory).Append("\" }");
         return text.ToString();
     }
 

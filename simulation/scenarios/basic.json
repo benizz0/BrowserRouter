@@ -1,7 +1,11 @@
 {
-  "description": "Étapes 1-2 : chaîne des parents, ignoredParents, règles process / urlContains. chromePath est injecté par setup.ps1 (faux Chrome).",
+  "description": "Chaîne des parents, règles, navigation privée, multi-navigateur. chromePath (ancien format) est injecté par setup.ps1 ; Edge et Firefox sont des copies de SimHelper.",
   "config": {
-    "defaultProfile": "Default",
+    "browsers": {
+      "edge": { "path": "C:\\SimLocal\\fakechrome\\msedge.exe" },
+      "firefox": { "path": "C:\\SimLocal\\fakechrome\\firefox.exe" }
+    },
+    "default": { "browser": "chrome", "profile": "Default" },
     "ignoredParents": ["cmd.exe", "rundll32.exe", "explorer.exe"],
     "rules": [
       { "process": "Postman.exe", "urlContains": "/admin", "profile": "Profile 5" },
@@ -9,7 +13,11 @@
       { "process": "Code.exe", "urlContains": "/private", "profile": "Profile 3", "incognito": true },
       { "process": "Code.exe", "profile": "Profile 3" },
       { "urlContains": "login.microsoftonline.com", "profile": "Profile 4" },
-      { "urlContains": "incognito.example", "incognito": true }
+      { "urlContains": "incognito.example", "incognito": true },
+      { "urlContains": "edge.example", "browser": "edge", "profile": "Profile 7", "incognito": true },
+      { "urlContains": "firefox.example/private", "browser": "firefox", "profile": "work", "incognito": true },
+      { "urlContains": "firefox.example", "browser": "firefox" },
+      { "urlContains": "unknown-browser.example", "browser": "netscape", "profile": "Ignored" }
     ]
   },
   "callers": ["Postman.exe", "code.exe", "Unknown.exe"],
@@ -85,6 +93,40 @@
       "url": "https://example.com/private/area",
       "expectProfile": "Profile 3",
       "expectIncognito": true
+    },
+    {
+      "name": "edge-inprivate-in-profile",
+      "caller": "Unknown.exe",
+      "mode": "exec",
+      "url": "https://edge.example/app",
+      "expectBrowser": "msedge.exe",
+      "expectProfile": "Profile 7",
+      "expectIncognito": true
+    },
+    {
+      "name": "firefox-private-in-profile",
+      "caller": "Unknown.exe",
+      "mode": "exec",
+      "url": "https://firefox.example/private/page?a=1&b=2",
+      "expectBrowser": "firefox.exe",
+      "expectProfile": "work",
+      "expectIncognito": true
+    },
+    {
+      "name": "firefox-no-profile",
+      "caller": "Unknown.exe",
+      "mode": "exec",
+      "url": "https://firefox.example/page",
+      "expectBrowser": "firefox.exe",
+      "expectProfile": null
+    },
+    {
+      "name": "unknown-browser-falls-back-to-default",
+      "caller": "Unknown.exe",
+      "mode": "exec",
+      "url": "https://unknown-browser.example/",
+      "expectBrowser": "chrome.exe",
+      "expectProfile": "Default"
     },
     {
       "name": "dryrun-test-command",

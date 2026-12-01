@@ -97,8 +97,8 @@ public class ConfigTests
     {
         RouterConfig config = ConfigLoader.Parse(ConfigLoader.DefaultTemplate(ChromeWithAccents));
 
-        Assert.Equal(ChromeWithAccents, config.ChromePath);
-        Assert.Equal("Default", config.DefaultProfile);
+        Assert.Equal(ChromeWithAccents, config.Browsers["chrome"].Path);
+        Assert.Equal("Default", RuleEngine.DefaultTarget(config).Profile);
         Assert.Equal(new[] { "cmd.exe", "rundll32.exe", "explorer.exe" }, config.IgnoredParents);
         Assert.Empty(config.Rules);
     }
@@ -122,13 +122,68 @@ public class ConfigTests
 
         RouterConfig config = ConfigLoader.Parse(template);
 
-        Assert.Equal(6, config.Rules.Count);
+        Assert.Equal(8, config.Rules.Count);
         Assert.Equal("/admin", config.Rules[0].UrlContains);
         Assert.Equal(@"C:\Tools\MyApp\MyApp.exe", config.Rules[3].Process);
-        Assert.True(config.Rules[4].Incognito);
-        Assert.Null(config.Rules[4].Profile);
-        Assert.False(config.Rules[5].Incognito);
-        Assert.Null(config.Rules[5].Process);
+        Assert.Equal("edge", config.Rules[4].Browser);
+        Assert.Equal("edge", config.Rules[5].Browser);
+        Assert.Null(config.Rules[5].Profile);
+        Assert.Equal("firefox", config.Rules[6].Browser);
+        Assert.True(config.Rules[6].Incognito);
+        Assert.Null(config.Rules[6].Profile);
+        Assert.Null(config.Rules[7].Process);
+        Assert.Null(config.Rules[7].Browser);
+    }
+
+    [Fact]
+    public void DefaultTemplate_DefaultTargetAndBrowsers()
+    {
+        RouterConfig config = ConfigLoader.Parse(ConfigLoader.DefaultTemplate(ChromeWithAccents));
+
+        Assert.NotNull(config.Default);
+        Assert.Equal("chrome", config.Default!.Browser);
+        Assert.Equal("Default", config.Default.Profile);
+        Assert.False(config.Default.Incognito);
+        Assert.Equal(ChromeWithAccents, config.Browsers["CHROME"].Path);
+        Assert.Single(config.Browsers);
+    }
+
+    [Fact]
+    public void DefaultTemplate_CommentedBrowsersUncommented_IsValid()
+    {
+        string template = ConfigLoader.DefaultTemplate(ChromeWithAccents)
+            .Replace("// \"firefox\": {", "\"firefox\": {")
+            .Replace("// \"vivaldi\": {", "\"vivaldi\": {");
+
+        RouterConfig config = ConfigLoader.Parse(template);
+
+        Assert.Equal(3, config.Browsers.Count);
+        Assert.Equal("firefox", config.Browsers["firefox"].Type);
+        Assert.Equal("chrome", config.Browsers["vivaldi"].Type);
+    }
+
+    [Fact]
+    public void Parse_LegacyConfig_StillWorks()
+    {
+        RouterConfig config = ConfigLoader.Parse("""
+            { "chromePath": "C:\\c\\chrome.exe", "defaultProfile": "Profile 9", "rules": [ { "process": "a.exe", "profile": "P" } ] }
+            """);
+
+        Assert.Null(config.Default);
+        Assert.Empty(config.Browsers);
+        Assert.Equal("Profile 9", RuleEngine.DefaultTarget(config).Profile);
+        Assert.Null(RuleEngine.DefaultTarget(config).Browser);
+    }
+
+    [Fact]
+    public void Parse_DefaultObject_AllFieldsOptional()
+    {
+        RouterConfig config = ConfigLoader.Parse("""{ "default": {} }""");
+
+        Assert.NotNull(config.Default);
+        Assert.Null(config.Default!.Browser);
+        Assert.Null(config.Default.Profile);
+        Assert.False(config.Default.Incognito);
     }
 
     [Fact]
@@ -145,7 +200,8 @@ public class ConfigTests
     [Theory]
     [InlineData(1)]
     [InlineData(4)]
-    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
     public void DefaultTemplate_AnySingleExampleUncommented_IsValid(int index)
     {
         string[] lines = ConfigLoader.DefaultTemplate(ChromeWithAccents).Split('\n');
@@ -169,8 +225,8 @@ public class ConfigTests
             string written = File.ReadAllText(Path.Combine(dir, ConfigLoader.FileName));
             Assert.Contains("// { \"process\": \"Postman.exe\"", written);
             Assert.Empty(config.Rules);
-            Assert.False(string.IsNullOrEmpty(config.ChromePath));
-            Assert.Equal(config.ChromePath, ConfigLoader.LoadOrCreate(dir).ChromePath);
+            Assert.False(string.IsNullOrEmpty(config.Browsers["chrome"].Path));
+            Assert.Equal(config.Browsers["chrome"].Path, ConfigLoader.LoadOrCreate(dir).Browsers["chrome"].Path);
         }
         finally
         {

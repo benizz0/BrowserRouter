@@ -2,6 +2,9 @@ namespace BrowserRouter.Tests;
 
 public class CommandsTests
 {
+    private static LaunchPlan ChromePlan(RouteDecision decision, string path) =>
+        new(new BrowserTarget("chrome", BrowserType.Chrome, path), decision.Profile, decision.Incognito, null);
+
     [Theory]
     [InlineData("--register", "Register")]
     [InlineData("--UNREGISTER", "Unregister")]
@@ -129,7 +132,7 @@ public class CommandsTests
         const string url = "https://example.com/cb?code=SECRET";
         RouteDecision decision = RuleEngine.Decide(config, chain, url);
 
-        string text = Commands.RenderTest(@"C:\cfg\config.json", config, chain, url, decision, @"C:\nope\chrome.exe");
+        string text = Commands.RenderTest(@"C:\cfg\config.json", config, chain, url, decision, ChromePlan(decision, @"C:\nope\chrome.exe"));
 
         Assert.Contains("1. cmd.exe(30)  C:\\Windows\\System32\\cmd.exe  (ignoré)", text);
         Assert.Contains("2. Postman.exe(20)  C:\\Apps\\Postman.exe  <- appelant", text);
@@ -148,10 +151,57 @@ public class CommandsTests
         const string url = "https://banque.example.com/";
         RouteDecision decision = RuleEngine.Decide(config, [], url);
 
-        string text = Commands.RenderTest("c", config, [], url, decision, @"C:\nope\chrome.exe");
+        string text = Commands.RenderTest("c", config, [], url, decision, ChromePlan(decision, @"C:\nope\chrome.exe"));
 
         Assert.Contains("Privée   : oui (--incognito)", text);
         Assert.Contains("--incognito --single-argument https://banque.example.com/", text);
+    }
+
+    [Fact]
+    public void RenderTest_Firefox_ShowsBrowserAndPrivateWindow()
+    {
+        var config = new RouterConfig { Rules = [new Rule { UrlContains = "banque", Browser = "firefox", Incognito = true }] };
+        const string url = "https://banque.example.com/";
+        RouteDecision decision = RuleEngine.Decide(config, [], url);
+        var plan = new LaunchPlan(new BrowserTarget("firefox", BrowserType.Firefox, @"C:\nope\firefox.exe"), null, true, null);
+
+        string text = Commands.RenderTest("c", config, [], url, decision, plan);
+
+        Assert.Contains("Navigateur : firefox (firefox)", text);
+        Assert.Contains("Privée   : oui (-private-window)", text);
+        Assert.Contains("-private-window https://banque.example.com/", text);
+        Assert.Contains("(firefox.exe introuvable)", text);
+    }
+
+    [Fact]
+    public void RenderTest_Warning_IsShown()
+    {
+        var config = new RouterConfig();
+        RouteDecision decision = RuleEngine.Decide(config, [], "https://x.test/");
+        var plan = ChromePlan(decision, "chrome.exe") with { Warning = "navigateur inconnu « netscape »" };
+
+        Assert.Contains("Attention : navigateur inconnu « netscape »", Commands.RenderTest("c", config, [], "https://x.test/", decision, plan));
+    }
+
+    [Fact]
+    public void Run_ListProfiles_FirefoxIniPath()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "BrowserRouterTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "profiles.ini"), "[Profile0]\nName=perso\nPath=Profiles/x.perso\nDefault=1\n");
+
+            CommandResult result = Commands.Run(Command.ListProfiles, ["--list-profiles", Path.Combine(dir, "profiles.ini")]);
+
+            Assert.Equal(0, result.ExitCode);
+            Assert.Contains("Profils Firefox", result.Text);
+            Assert.Contains("perso", result.Text);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]
@@ -160,7 +210,7 @@ public class CommandsTests
         var config = new RouterConfig();
         RouteDecision decision = RuleEngine.Decide(config, [], "mailto:a@example.com");
 
-        string text = Commands.RenderTest("c", config, [], "mailto:a@example.com", decision, "chrome.exe");
+        string text = Commands.RenderTest("c", config, [], "mailto:a@example.com", decision, ChromePlan(decision, "chrome.exe"));
 
         Assert.Contains("(aucun)", text);
         Assert.Contains("Profil   : (aucun)", text);
