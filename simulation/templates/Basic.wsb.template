@@ -2,6 +2,7 @@
   BrowserRouter / scénario Basic
   Réseau coupé, faux Chrome (SimHelper), cas de test automatiques (scenarios\basic.json).
   Résultats : simulation\results\<horodatage>-Basic\report.txt
+  setup.ps1 est relancé dans une fenêtre visible (la fenêtre de LogonCommand est cachée).
   Placeholders remplacés par New-Sandbox.ps1 ; les commentaires sont retirés du .wsb généré.
 -->
 <Configuration>
@@ -34,6 +35,6 @@
     </MappedFolder>
   </MappedFolders>
   <LogonCommand>
-    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Sim\scripts\setup.ps1 -Scenario Basic</Command>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Start-Process powershell.exe -ArgumentList '-NoExit -NoProfile -ExecutionPolicy Bypass -File C:\Sim\scripts\setup.ps1 -Scenario Basic'"</Command>
   </LogonCommand>
 </Configuration>

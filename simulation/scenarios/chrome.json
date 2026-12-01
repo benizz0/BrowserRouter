@@ -1,14 +1,55 @@
 {
-  "description": "Vrai Chrome : config seule, tests manuels. chromePath est injecté par setup.ps1.",
+  "description": "Vrai Chrome : config seule, tests manuels. chromePath est injecté par setup.ps1. apps : vraies applications client téléchargées puis installées en silencieux.",
   "config": {
     "defaultProfile": "Default",
     "ignoredParents": ["cmd.exe", "rundll32.exe", "explorer.exe"],
     "rules": [
       { "process": "Postman.exe", "profile": "Profile 2" },
       { "process": "Code.exe", "profile": "Profile 3" },
+      { "process": "thunderbird.exe", "profile": "Profile 5" },
+      { "process": "claws-mail.exe", "profile": "Profile 5" },
+      { "process": "Logseq.exe", "profile": "Profile 6" },
+      { "process": "notepad++.exe", "incognito": true },
       { "urlContains": "login.microsoftonline.com", "profile": "Profile 4" }
     ]
   },
   "callers": ["Postman.exe", "code.exe", "Unknown.exe"],
+  "apps": [
+    {
+      "name": "VS Code",
+      "exe": "Code.exe",
+      "url": "https://update.code.visualstudio.com/latest/win32-x64/stable",
+      "pattern": "^VSCodeSetup-x64-.*\\.exe$",
+      "args": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /MERGETASKS=!runcode"
+    },
+    {
+      "name": "Claws Mail",
+      "exe": "claws-mail.exe",
+      "page": "https://www.claws-mail.org/win32/",
+      "pattern": "claws-mail-[0-9.]+-[0-9]+-64bit\\.exe$",
+      "args": "/S"
+    },
+    {
+      "name": "Logseq",
+      "exe": "Logseq.exe",
+      "github": "logseq/logseq",
+      "pattern": "^Logseq-win-x64-.*-nsis\\.exe$",
+      "args": "/S"
+    },
+    {
+      "name": "Notepad++",
+      "exe": "notepad++.exe",
+      "github": "notepad-plus-plus/notepad-plus-plus",
+      "pattern": "^npp\\..*\\.Installer\\.x64\\.exe$",
+      "args": "/S"
+    },
+    {
+      "name": "Thunderbird",
+      "exe": "thunderbird.exe",
+      "url": "https://download.mozilla.org/?product=thunderbird-latest-ssl&os=win64&lang=fr",
+      "pattern": "^Thunderbird Setup .*\\.exe$",
+      "args": "/S"
+    }
+  ],
   "cases": []
 }

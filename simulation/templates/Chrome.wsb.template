@@ -1,7 +1,9 @@
 <!--
   BrowserRouter / scénario Chrome
   Réseau activé, vrai Chrome installé dans la sandbox (MSI de simulation\installers\ sinon téléchargé),
-  config scenarios\chrome.json, tests manuels (fenêtre PowerShell ouverte avec les commandes d'exemple).
+  config scenarios\chrome.json, applications client ("apps" : VS Code, Claws Mail, Logseq...) téléchargées
+  et installées, tests manuels (fenêtre PowerShell ouverte avec les commandes d'exemple).
+  setup.ps1 est relancé dans une fenêtre visible (la fenêtre de LogonCommand est cachée).
   Placeholders remplacés par New-Sandbox.ps1 ; les commentaires sont retirés du .wsb généré.
 -->
 <Configuration>
@@ -39,6 +41,6 @@
     </MappedFolder>
   </MappedFolders>
   <LogonCommand>
-    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Sim\scripts\setup.ps1 -Scenario Chrome</Command>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Start-Process powershell.exe -ArgumentList '-NoExit -NoProfile -ExecutionPolicy Bypass -File C:\Sim\scripts\setup.ps1 -Scenario Chrome'"</Command>
   </LogonCommand>
 </Configuration>

@@ -18,7 +18,7 @@ cd simulation
 .\New-Sandbox.ps1 -Template Basic -Build -Launch   # build + génère generated\Basic.wsb + démarre
 ```
 
-La sandbox démarre, `setup.ps1` s'exécute au logon, puis `report.txt` s'affiche dans une fenêtre PowerShell (Notepad n'existe pas dans la sandbox Windows 11). Compter environ 40 s.
+La sandbox démarre et `setup.ps1` s'ouvre au logon dans une fenêtre PowerShell visible : chaque étape s'y affiche en direct (`[mm:ss] == étape ==`, barre de progression pendant les téléchargements). La fenêtre de la `LogonCommand` est cachée par Windows Sandbox, elle ne fait donc que relancer `setup.ps1` via `Start-Process powershell.exe -NoExit`. À la fin, `report.txt` (ou l'aide du template `Chrome`) s'affiche dans cette même fenêtre, qui reste ouverte (Notepad n'existe pas dans la sandbox Windows 11). Compter environ 40 s pour `Basic`.
 Les résultats restent sur l'hôte dans `results\<horodatage>-<scénario>\` : `report.txt`, `fakechrome.jsonl`, `config.json` (avant) et `config-after.json` (après les cas), `setup.log`, et pour le menu contextuel `context-menu.txt` (sortie de `--add-context-menu`) et `context-menu-tree.txt` (menu classique complet de chaque fichier testé, tel que le shell le construit).
 
 Une seule sandbox à la fois. Tout est effacé à la fermeture, sauf `results\`. Après une fermeture forcée, attendre une vingtaine de secondes avant d'en relancer une ; sinon elle peut rester bloquée au démarrage.
@@ -28,7 +28,35 @@ Une seule sandbox à la fois. Tout est effacé à la fermeture, sauf `results\`.
 | Template | Réseau | Chrome | Usage |
 |---|---|---|---|
 | `Basic` | coupé | faux (`SimHelper` renommé `chrome.exe`) | cas automatiques de `scenarios\basic.json`, PASS/FAIL |
-| `Chrome` | activé | vrai (MSI de `installers\`, sinon téléchargé) | tests manuels, fenêtre PowerShell avec commandes d'exemple |
+| `Chrome` | activé | vrai (MSI de `installers\`, sinon téléchargé) | tests manuels avec de vraies applications client (voir ci-dessous), fenêtre PowerShell avec commandes d'exemple |
+
+### Applications client (template `Chrome`)
+
+`setup.ps1` installe en silencieux les applications de la section `apps` de `scenarios\chrome.json`, téléchargées depuis Internet à chaque sandbox (rien dans le dépôt). Ce sont des applications légères et courantes qui ouvrent des liens ; `chrome.json` a une règle pour chacune :
+
+| Application | Exe | Source | Règle |
+|---|---|---|---|
+| VS Code | `Code.exe` | update.code.visualstudio.com (installeur machine) | `Profile 3` |
+| Claws Mail | `claws-mail.exe` | dernière version de claws-mail.org/win32 | `Profile 5` |
+| Logseq | `Logseq.exe` | dernière release GitHub (NSIS) | `Profile 6` |
+| Notepad++ | `notepad++.exe` | dernière release GitHub | fenêtre privée |
+| Thunderbird | `thunderbird.exe` | download.mozilla.org (fr) | `Profile 5` |
+
+Compter quelques minutes selon la connexion (environ 400 Mo au total). Une application en échec n'arrête pas les autres : le bilan est affiché et écrit dans `results\...\apps.txt`. Une fois BrowserRouter choisi comme navigateur par défaut, ouvrir un lien depuis l'application (menu Aide, lien dans une note ou un mail).
+
+Format d'une entrée :
+
+```json
+{
+  "name": "Logseq",
+  "exe": "Logseq.exe",                 // cherché sous Program Files et %LOCALAPPDATA%\Programs après installation
+  "github": "logseq/logseq",           // ou "url" (lien direct) ou "page" (page HTML : lien de version la plus haute)
+  "pattern": "^Logseq-win-x64-.*-nsis\\.exe$",  // nom de l'asset GitHub / du lien de la page
+  "args": "/S"                         // arguments d'installation silencieuse (.msi : /qn automatique)
+}
+```
+
+Pour éviter un téléchargement, déposer l'installeur dans `installers\` : un fichier dont le nom correspond à `pattern` est utilisé en priorité.
 
 Les `templates\*.wsb.template` contiennent les placeholders `{{SIM_ROOT}}` et `{{RESULTS_DIR}}` : un `.wsb` exige des chemins absolus, `New-Sandbox.ps1` les remplace et écrit `generated\<Template>.wsb` (double-cliquable ensuite).
 
@@ -97,3 +125,4 @@ En mode `dryrun`, on vérifie à la place que la sortie de `--test` (lue par un 
 
 - Le hash `UserChoice` empêche de définir le navigateur par défaut par script : le mode `shell` demande un choix manuel dans `ms-settings:defaultapps` à chaque nouvelle sandbox.
 - Les scripts exécutés dans la sandbox (`scripts\*.ps1`) tournent sous Windows PowerShell 5.1 : les garder en ASCII.
+- Les applications client dépendent des sites des éditeurs : un changement de nom de fichier ou d'arguments silencieux casse l'entrée concernée (signalée `FAILED`), pas le reste du setup.
