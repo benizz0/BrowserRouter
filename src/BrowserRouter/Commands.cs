@@ -13,6 +13,8 @@ internal enum Command
     Test,
     Config,
     SetApp,
+    AddContextMenu,
+    RemoveContextMenu,
 }
 
 internal sealed record CommandResult(int ExitCode, string Text);
@@ -38,6 +40,9 @@ internal static class Commands
           browserrouter --set-app "<exe|lnk>" <navigateur> [--profile <p>] [--incognito]
                                                   crée ou modifie la règle de cette application
           browserrouter --set-app "<exe|lnk>" --none  supprime cette règle
+          browserrouter --add-context-menu           crée ou rafraîchit le menu « BrowserRouter » du clic droit
+                                                  sur les .exe et .lnk (HKCU)
+          browserrouter --remove-context-menu        supprime ce menu
           browserrouter --help
 
         Depuis PowerShell, "| Out-Host" fait attendre la fin de la commande :
@@ -58,6 +63,8 @@ internal static class Commands
             "--test" => Command.Test,
             "--config" => Command.Config,
             "--set-app" => Command.SetApp,
+            "--add-context-menu" => Command.AddContextMenu,
+            "--remove-context-menu" => Command.RemoveContextMenu,
             _ => null,
         };
     }
@@ -74,6 +81,8 @@ internal static class Commands
                 Command.Test when args.Length == 2 => Test(args[1]),
                 Command.Config => OpenConfig(),
                 Command.SetApp => SetApp(args, ConfigLoader.DefaultDirectory),
+                Command.AddContextMenu => AddContextMenu(),
+                Command.RemoveContextMenu => RemoveContextMenu(),
                 Command.Help => new CommandResult(0, Usage),
                 _ => new CommandResult(2, Usage),
             };
@@ -140,10 +149,14 @@ internal static class Commands
 
     private static CommandResult Unregister(bool machine)
     {
+        bool hadMenu = ContextMenu.IsInstalled(Registry.CurrentUser);
         Registration.Unregister(machine ? Registry.LocalMachine : Registry.CurrentUser);
+        ContextMenu.Remove(Registry.CurrentUser); // le menu est toujours dans HKCU, même après --register --machine
         Registration.NotifyShell();
 
         var text = new StringBuilder().Append($"Enregistrement BrowserRouter supprimé ({(machine ? "HKLM" : "HKCU")}).");
+        if (hadMenu)
+            text.Append(" Menu contextuel supprimé.");
         if (Registration.IsDefaultBrowser(Registry.CurrentUser))
         {
             text.AppendLine()
@@ -197,7 +210,7 @@ internal static class Commands
     }
 
     /// <summary>Le navigateur garde ses fichiers ouverts : lecture en partage.</summary>
-    private static string ReadShared(string path)
+    internal static string ReadShared(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(stream);
@@ -258,6 +271,34 @@ internal static class Commands
         {
             return $"État actuel : config illisible ({ex.Message}). Tant qu'elle l'est, les liens s'ouvrent dans Chrome sans profil.";
         }
+    }
+
+    /// <summary>--add-context-menu : menu « BrowserRouter » du clic droit sur les .exe et .lnk (HKCU).</summary>
+    private static CommandResult AddContextMenu()
+    {
+        string exePath = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'exe introuvable.");
+        List<ContextMenuBrowser> browsers = ContextMenu.DiscoverBrowsers(TryLoadConfig());
+        ContextMenu.Install(Registry.CurrentUser, exePath, ContextMenu.BuildItems(exePath, browsers));
+        Registration.NotifyShell();
+
+        var text = new StringBuilder()
+            .AppendLine("Menu contextuel BrowserRouter ajouté (HKCU).")
+            .AppendLine("Clic droit sur un .exe ou un raccourci .lnk (Windows 11 : « Afficher d'autres options »), puis BrowserRouter.")
+            .AppendLine();
+        if (browsers.Count == 0)
+            text.AppendLine("Aucun navigateur trouvé : seule l'entrée « Aucune règle » est proposée.");
+        foreach (ContextMenuBrowser browser in browsers)
+            text.AppendLine($"  {ContextMenu.DisplayName(browser.Browser.Name)} : {browser.Profiles.Count} profil(s)");
+        return new CommandResult(0, text.AppendLine()
+            .Append("Après l'ajout d'un profil ou d'un navigateur, ou un déplacement de l'exe, relancer --add-context-menu.")
+            .ToString());
+    }
+
+    private static CommandResult RemoveContextMenu()
+    {
+        ContextMenu.Remove(Registry.CurrentUser);
+        Registration.NotifyShell();
+        return new CommandResult(0, "Menu contextuel BrowserRouter supprimé (HKCU).");
     }
 
     /// <summary>Arguments de --set-app : chemin, puis navigateur [--profile p] [--incognito], ou --none.</summary>

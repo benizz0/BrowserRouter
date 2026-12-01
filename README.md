@@ -19,6 +19,7 @@ Postman.exe ──ShellExecute──▶ browserrouter "https://…" ──▶ ch
 - **Aucune trace** : rien n'est écrit sur disque à chaque clic, rien n'est envoyé sur le réseau.
 - **Rapide** : exe natif de 3 Mo (Native AOT), environ 30 ms par clic.
 - **Commandes** pour l'installer et le régler : `--register`, `--list-profiles`, `--config`, `--test` (simulation d'une décision), `--set-app` (règle d'une application, sans perdre les commentaires de `config.json`).
+- **Menu contextuel** : clic droit sur un `.exe` ou un raccourci, puis BrowserRouter, navigateur et profil. La règle de l'application est écrite dans `config.json` (`--add-context-menu`).
 - **Un clic n'est jamais perdu** : si le navigateur demandé est inconnu ou ne démarre pas, BrowserRouter se replie sur la cible par défaut, puis sur Chrome sans profil.
 
 Windows 10/11 x64.
@@ -133,10 +134,43 @@ Une règle et `default` ont les mêmes champs de cible, **tous facultatifs** :
 | `--config` | ouvre `config.json` avec l'application associée aux `.json` (« Ouvrir avec » sinon). Crée le modèle commenté s'il manque et indique si le JSON est valide |
 | `--set-app "<exe\|lnk>" <navigateur> [--profile <p>] [--incognito]` | crée ou modifie la règle de cette application : la première règle `process` qui lui correspond **sans** `urlContains` est mise à jour sur place, sinon `{ "process": "App.exe", ... }` est ajoutée à la fin de `rules`. Accepte un `.exe` ou un raccourci `.lnk` vers un `.exe`. Seul le texte de la règle change : commentaires, mise en forme et autres règles sont conservés, et l'écriture est atomique. Rien n'est affiché en cas de succès |
 | `--set-app "<exe\|lnk>" --none` | supprime cette règle. Les règles `process` + `urlContains` ne sont jamais touchées |
+| `--add-context-menu` | crée ou rafraîchit le menu « BrowserRouter » du clic droit sur les `.exe` et `.lnk` (HKCU, sans admin). Voir [Menu contextuel](#menu-contextuel) |
+| `--remove-context-menu` | supprime ce menu. `--unregister` le supprime aussi |
 | `--test "<url>"` | affiche les parents (ignorés, appelant), la règle, le navigateur, le profil, la navigation privée et la commande exacte, sans lancer le navigateur |
 | `--help` | aide |
 
 `browserrouter.exe` n'a pas de fenêtre console (`WinExe`). Depuis PowerShell, ajouter `| Out-Host` pour attendre la fin et récupérer la sortie. Une sortie redirigée est écrite en UTF-8. Lancée par double-clic, une commande affiche son résultat dans une boîte de dialogue.
+
+### Menu contextuel
+
+```powershell
+browserrouter --add-context-menu
+```
+
+Clic droit sur un `.exe` ou un raccourci `.lnk` (Windows 11 : « Afficher d'autres options », menu normal sur Windows 10) :
+
+```
+BrowserRouter  >
+  Chrome   >   Dernier profil utilisé
+               Incognito
+               Default (Personne 1)
+               Profile 2 (Travail)
+  Edge     >   Dernier profil utilisé
+               InPrivate
+               ...
+  Firefox  >   Dernier profil utilisé
+               Navigation privée
+               perso (par défaut)
+  ──────────
+  Aucune règle (cible par défaut)
+```
+
+Chaque entrée lance `browserrouter --set-app "<fichier cliqué>" <navigateur> [--profile "<p>"] [--incognito]`, ou `--none` pour « Aucune règle ». Le menu liste les navigateurs intégrés trouvés sur la machine et ceux déclarés dans `browsers`, avec les profils que donne `--list-profiles`.
+
+- Menu statique écrit dans le registre (`HKCU\Software\Classes\exefile\shell\BrowserRouter`, idem `lnkfile`, sous-menus sous `HKCU\Software\Classes\BrowserRouter.ContextMenu`) : ni COM, ni package, ni admin.
+- Il est figé à sa création : après l'ajout d'un profil ou d'un navigateur, ou un déplacement de l'exe, relancer `--add-context-menu`.
+- Un nom de profil contenant `%` ou un caractère de contrôle n'est pas proposé (le shell interprète `%`). Les autres caractères, guillemets compris, sont échappés.
+- `--remove-context-menu` et `--unregister` suppriment seulement ces clés.
 
 ## Vie privée
 
@@ -180,8 +214,9 @@ Les temps sont ceux de `browserrouter --test <url>`, soit le travail d'un clic s
 ```
 src/BrowserRouter/        browserrouter.exe (WinExe, net8.0-windows)
   Program.cs              point d'entrée : commande ou routage
-  Commands                --register, --unregister, --list-profiles, --config, --set-app, --test, --help
+  Commands                --register, --unregister, --list-profiles, --config, --set-app, --add-context-menu, --test, --help
   AppRuleEditor           --set-app : modifie une règle dans le texte de config.json (commentaires conservés)
+  ContextMenu             --add-context-menu : menu en cascade statique du clic droit (.exe, .lnk)
   ShellLink               cible d'un raccourci .lnk (format MS-SHLLINK, sans COM)
   ConsoleOutput           sortie des commandes (pipe, console parente ou boîte de dialogue)
   Registration            clés HKCU / HKLM, lecture seule du choix par défaut
@@ -215,6 +250,8 @@ simulation/               Windows Sandbox : templates .wsb, scripts, scénarios,
 - **Parent déjà terminé :** si un intermédiaire (`cmd.exe /c start …`) s'est fermé avant la lecture, la chaîne s'arrête là. Le routeur retombe alors sur `urlContains` ou sur `defaultProfile`.
 - **Lancement indirect :** si l'app délègue l'ouverture à un processus déjà lancé (`explorer.exe`, service de mise à jour), le vrai appelant est invisible.
 - **Windows 11 24H2+ :** un navigateur enregistré seulement dans HKCU n'apparaît pas dans Paramètres > Applications par défaut, même si le shell le reconnaît. D'où `install.ps1 -AllUsers`. Même constat ailleurs : [LibrePhotos #3070](https://github.com/LibrePhotos/librephotos/pull/3070).
+
+- **Menu contextuel sans case cochée :** une entrée statique est la même pour tous les `.exe`, elle ne peut pas montrer la cible actuelle d'une application. `browserrouter --test` ou `config.json` la donnent.
 
 ## Licence
 

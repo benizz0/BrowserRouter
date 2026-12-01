@@ -77,9 +77,10 @@ internal static class Registration
             registered.SetValue(AppName, CapabilitiesKey);
     }
 
-    /// <summary>Supprime uniquement ce que Register (ou une ancienne version) a créé.</summary>
+    /// <summary>Supprime uniquement ce que Register (ou une ancienne version) et --add-context-menu ont créé.</summary>
     public static void Unregister(RegistryKey root)
     {
+        ContextMenu.Remove(root);
         root.DeleteSubKeyTree(ProgIdKey, throwOnMissingSubKey: false);
         root.DeleteSubKeyTree(ClientKey, throwOnMissingSubKey: false);
         using (RegistryKey? registered = root.OpenSubKey(RegisteredApplicationsKey, writable: true))
