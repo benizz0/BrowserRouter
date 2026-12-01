@@ -12,6 +12,7 @@ internal enum Command
     ListProfiles,
     Test,
     Config,
+    SetApp,
 }
 
 internal sealed record CommandResult(int ExitCode, string Text);
@@ -34,6 +35,9 @@ internal static class Commands
                                                   d'un fichier "Local State" ou profiles.ini
           browserrouter --test "<url>"               parents + décision + commande, sans lancer le navigateur
           browserrouter --config                     ouvre config.json avec l'application associée aux .json
+          browserrouter --set-app "<exe|lnk>" <navigateur> [--profile <p>] [--incognito]
+                                                  crée ou modifie la règle de cette application
+          browserrouter --set-app "<exe|lnk>" --none  supprime cette règle
           browserrouter --help
 
         Depuis PowerShell, "| Out-Host" fait attendre la fin de la commande :
@@ -53,6 +57,7 @@ internal static class Commands
             "--list-profiles" => Command.ListProfiles,
             "--test" => Command.Test,
             "--config" => Command.Config,
+            "--set-app" => Command.SetApp,
             _ => null,
         };
     }
@@ -68,6 +73,7 @@ internal static class Commands
                 Command.ListProfiles => ListProfiles(args.Length > 1 ? args[1] : null),
                 Command.Test when args.Length == 2 => Test(args[1]),
                 Command.Config => OpenConfig(),
+                Command.SetApp => SetApp(args, ConfigLoader.DefaultDirectory),
                 Command.Help => new CommandResult(0, Usage),
                 _ => new CommandResult(2, Usage),
             };
@@ -251,6 +257,134 @@ internal static class Commands
         catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
         {
             return $"État actuel : config illisible ({ex.Message}). Tant qu'elle l'est, les liens s'ouvrent dans Chrome sans profil.";
+        }
+    }
+
+    /// <summary>Arguments de --set-app : chemin, puis navigateur [--profile p] [--incognito], ou --none.</summary>
+    internal sealed record SetAppRequest(string Path, RouteTarget? Target);
+
+    /// <returns>null si les arguments sont invalides (afficher l'usage).</returns>
+    public static SetAppRequest? ParseSetApp(string[] args)
+    {
+        if (args.Length < 3 || string.IsNullOrWhiteSpace(args[1]))
+            return null;
+        if (args.Length == 3 && string.Equals(args[2], "--none", StringComparison.OrdinalIgnoreCase))
+            return new SetAppRequest(args[1], null);
+        if (string.IsNullOrWhiteSpace(args[2]) || args[2].StartsWith('-'))
+            return null;
+
+        var target = new RouteTarget { Browser = args[2].Trim() };
+        bool hasProfile = false;
+        for (int i = 3; i < args.Length; i++)
+        {
+            if (string.Equals(args[i], "--profile", StringComparison.OrdinalIgnoreCase) && !hasProfile && i + 1 < args.Length)
+            {
+                hasProfile = true;
+                target.Profile = string.IsNullOrWhiteSpace(args[++i]) ? null : args[i];
+            }
+            else if (string.Equals(args[i], "--incognito", StringComparison.OrdinalIgnoreCase) && !target.Incognito)
+            {
+                target.Incognito = true;
+            }
+            else
+            {
+                return null;
+            }
+        }
+        return new SetAppRequest(args[1], target);
+    }
+
+    /// <summary>
+    /// --set-app : crée, modifie ou supprime la règle "process" de l'application dans config.json, sans
+    /// toucher aux commentaires ni aux autres règles. Rien n'est affiché en cas de succès (lancé depuis un menu).
+    /// </summary>
+    public static CommandResult SetApp(string[] args, string configDirectory)
+    {
+        SetAppRequest? request = ParseSetApp(args);
+        if (request is null)
+            return new CommandResult(2, Usage);
+
+        string exePath;
+        try
+        {
+            exePath = ResolveApplication(request.Path);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {
+            return new CommandResult(1, ex.Message);
+        }
+
+        string configPath = EnsureConfigFile(configDirectory);
+        byte[] raw = File.ReadAllBytes(configPath);
+        bool bom = raw.AsSpan().StartsWith(Encoding.UTF8.Preamble);
+        string json = Encoding.UTF8.GetString(raw.AsSpan(bom ? 3 : 0));
+
+        string updated;
+        try
+        {
+            RouterConfig config = ConfigLoader.Parse(json);
+            string? browser = request.Target?.Browser;
+            if (browser is not null && !Browsers.IsBuiltIn(browser) && !config.Browsers.ContainsKey(browser))
+            {
+                return new CommandResult(1,
+                    $"Navigateur inconnu « {browser} » : {string.Join(", ", Browsers.BuiltInNames)} ou un navigateur déclaré dans « browsers ».");
+            }
+            updated = AppRuleEditor.Apply(json, exePath, request.Target);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidDataException)
+        {
+            return new CommandResult(1,
+                $"config.json illisible, rien n'a été modifié : {ex.Message}{Environment.NewLine}Corriger : browserrouter --config");
+        }
+
+        if (updated != json)
+            WriteAtomically(configPath, updated, new UTF8Encoding(bom));
+        return new CommandResult(0, "");
+    }
+
+    /// <summary>Chemin complet de l'exe : le fichier lui-même, ou la cible d'un raccourci .lnk.</summary>
+    /// <exception cref="IOException">Fichier absent, raccourci illisible ou cible qui n'est pas un .exe.</exception>
+    public static string ResolveApplication(string path)
+    {
+        path = Path.GetFullPath(path.Trim().Trim('"'));
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"Fichier introuvable : {path}");
+
+        string extension = Path.GetExtension(path);
+        if (extension.Equals(".exe", StringComparison.OrdinalIgnoreCase))
+            return path;
+        if (!extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase))
+            throw new IOException($"Attendu : un fichier .exe ou un raccourci .lnk vers un .exe ({path}).");
+
+        string? target = ShellLink.ReadTarget(File.ReadAllBytes(path));
+        if (string.IsNullOrWhiteSpace(target))
+            throw new IOException($"Ce raccourci ne pointe pas vers un fichier (application du Store, URL…) : {path}");
+        if (!Path.GetExtension(target).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+            throw new IOException($"La cible de ce raccourci n'est pas un .exe : {target}");
+        return target;
+    }
+
+    /// <summary>
+    /// Écrit dans un fichier temporaire du même dossier puis remplace la cible (File.Replace) :
+    /// config.json n'est jamais à moitié écrit, et le temporaire ne reste pas sur le disque.
+    /// </summary>
+    public static void WriteAtomically(string path, string text, Encoding encoding)
+    {
+        string temp = Path.Combine(Path.GetDirectoryName(path)!, $"{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllText(temp, text, encoding);
+            File.Replace(temp, path, destinationBackupFileName: null);
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(temp);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
         }
     }
 

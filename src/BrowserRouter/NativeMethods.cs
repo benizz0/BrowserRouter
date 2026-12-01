@@ -112,4 +112,11 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport("shell32.dll")]
     public static partial void SHChangeNotify(int wEventId, uint uFlags, nint dwItem1, nint dwItem2);
+
+    // --- Raccourcis .lnk (chemins ANSI) ---
+
+    public const uint CP_ACP = 0;
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    public static partial int MultiByteToWideChar(uint codePage, uint dwFlags, byte* lpMultiByteStr, int cbMultiByte, char* lpWideCharStr, int cchWideChar);
 }

@@ -18,7 +18,7 @@ Postman.exe ──ShellExecute──▶ browserrouter "https://…" ──▶ ch
 - **Remontée des parents** (4 niveaux) avec une liste de processus intermédiaires à ignorer (`cmd.exe`, `rundll32.exe`…).
 - **Aucune trace** : rien n'est écrit sur disque à chaque clic, rien n'est envoyé sur le réseau.
 - **Rapide** : exe natif de 3 Mo (Native AOT), environ 30 ms par clic.
-- **Commandes** pour l'installer et le régler : `--register`, `--list-profiles`, `--config`, `--test` (simulation d'une décision).
+- **Commandes** pour l'installer et le régler : `--register`, `--list-profiles`, `--config`, `--test` (simulation d'une décision), `--set-app` (règle d'une application, sans perdre les commentaires de `config.json`).
 - **Un clic n'est jamais perdu** : si le navigateur demandé est inconnu ou ne démarre pas, BrowserRouter se replie sur la cible par défaut, puis sur Chrome sans profil.
 
 Windows 10/11 x64.
@@ -131,6 +131,8 @@ Une règle et `default` ont les mêmes champs de cible, **tous facultatifs** :
 | `--unregister [--machine]` | supprime uniquement ces clés, dans la même ruche |
 | `--list-profiles [<navigateur>\|<chemin>]` | profils d'un navigateur : `chrome`, `edge` ou `brave` (dossier, nom affiché, email, lus dans `Local State`), ou `firefox` (nom et dossier, lus dans `profiles.ini`). Sans argument : le navigateur de `default`. Accepte aussi un dossier `User Data`, un fichier `Local State` ou un fichier `profiles.ini` |
 | `--config` | ouvre `config.json` avec l'application associée aux `.json` (« Ouvrir avec » sinon). Crée le modèle commenté s'il manque et indique si le JSON est valide |
+| `--set-app "<exe\|lnk>" <navigateur> [--profile <p>] [--incognito]` | crée ou modifie la règle de cette application : la première règle `process` qui lui correspond **sans** `urlContains` est mise à jour sur place, sinon `{ "process": "App.exe", ... }` est ajoutée à la fin de `rules`. Accepte un `.exe` ou un raccourci `.lnk` vers un `.exe`. Seul le texte de la règle change : commentaires, mise en forme et autres règles sont conservés, et l'écriture est atomique. Rien n'est affiché en cas de succès |
+| `--set-app "<exe\|lnk>" --none` | supprime cette règle. Les règles `process` + `urlContains` ne sont jamais touchées |
 | `--test "<url>"` | affiche les parents (ignorés, appelant), la règle, le navigateur, le profil, la navigation privée et la commande exacte, sans lancer le navigateur |
 | `--help` | aide |
 
@@ -178,7 +180,9 @@ Les temps sont ceux de `browserrouter --test <url>`, soit le travail d'un clic s
 ```
 src/BrowserRouter/        browserrouter.exe (WinExe, net8.0-windows)
   Program.cs              point d'entrée : commande ou routage
-  Commands                --register, --unregister, --list-profiles, --config, --test, --help
+  Commands                --register, --unregister, --list-profiles, --config, --set-app, --test, --help
+  AppRuleEditor           --set-app : modifie une règle dans le texte de config.json (commentaires conservés)
+  ShellLink               cible d'un raccourci .lnk (format MS-SHLLINK, sans COM)
   ConsoleOutput           sortie des commandes (pipe, console parente ou boîte de dialogue)
   Registration            clés HKCU / HKLM, lecture seule du choix par défaut
   ChromeProfiles          lecture de Local State

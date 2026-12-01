@@ -12,7 +12,8 @@ internal static class Program
         if (Commands.Identify(args) is Command command)
         {
             CommandResult result = Commands.Run(command, args);
-            ConsoleOutput.Show(result.Text, isError: result.ExitCode != 0);
+            if (result.Text.Length > 0) // --set-app : rien à afficher en cas de succès
+                ConsoleOutput.Show(result.Text, isError: result.ExitCode != 0);
             return result.ExitCode;
         }
 
