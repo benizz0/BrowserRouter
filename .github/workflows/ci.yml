@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  test:
+    name: Build & tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore BrowserRouter.sln
+
+      # -warnaserror : le build doit rester à 0 avertissement (dont trim/AOT, voir AGENTS.md).
+      - name: Build
+        run: dotnet build BrowserRouter.sln -c Release --no-restore -warnaserror
+
+      - name: Tests
+        run: >-
+          dotnet test BrowserRouter.sln -c Release --no-build
+          --logger "trx;LogFileName=test-results.trx"
+          --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/*.trx
+          if-no-files-found: ignore
+
+  publish:
+    name: Publish Native AOT (win-x64)
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      # Native AOT : les outils C++ de Visual Studio sont présents sur windows-latest.
+      - name: Publish
+        shell: pwsh
+        run: ./build/publish.ps1 -Variant aot
+
+      - name: Upload browserrouter.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: browserrouter-win-x64
+          path: publish/aot/browserrouter.exe
+          if-no-files-found: error

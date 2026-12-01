@@ -1,5 +1,7 @@
 # BrowserRouter
 
+[![CI](https://github.com/benizz0/BrowserRouter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/benizz0/BrowserRouter/actions/workflows/ci.yml)
+
 Navigateur par défaut « aiguilleur » pour Windows : chaque lien `http`/`https` s'ouvre dans le **bon navigateur et le bon profil selon l'application qui l'a demandé**, ou selon l'URL.
 
 Cas typique : Postman, VS Code ou un autre outil lance son flux OAuth via `ShellExecute`. Le lien part vers le navigateur par défaut, qui l'ouvre dans le dernier profil utilisé, rarement le bon. BrowserRouter est enregistré comme navigateur par défaut : il identifie le processus appelant, choisit la cible d'après tes règles (navigateur, profil, navigation privée), puis lance le navigateur avec les bonnes options.
@@ -153,6 +155,7 @@ simulation\New-Sandbox.ps1 -Template Basic -Build -Launch   # tests de bout en b
 
 - **Tests :** unitaires xUnit, plus des tests d'intégration Win32 (chaîne des parents, registre dans une clé de test isolée).
 - **Simulation :** Windows Sandbox jetable, sans toucher à la machine hôte. Le scénario `Basic` (hors ligne, faux Chrome) vérifie le routage de bout en bout, l'injection de flags et l'absence de fichier écrit. Le scénario `Chrome` installe un vrai Chrome pour des tests manuels. Détails : [simulation/README.md](simulation/README.md).
+- **Intégration continue :** [GitHub Actions](.github/workflows/ci.yml), sur Windows, à chaque push sur `main` et pour chaque PR vers `main`. Build Release sans aucun avertissement accepté (`-warnaserror`), tests unitaires et d'intégration, résultats `.trx` en artefact. Sur `main`, l'exe Native AOT est ensuite publié en artefact `browserrouter-win-x64`.
 - **Guide pour agents de code :** [AGENTS.md](AGENTS.md) (contraintes et invariants de sécurité).
 
 ### Variantes de publication
