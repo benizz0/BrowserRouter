@@ -51,28 +51,3 @@ jobs:
           name: test-results
           path: TestResults/*.trx
           if-no-files-found: ignore
-
-  publish:
-    name: Publish Native AOT (win-x64)
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-
-      # Native AOT : les outils C++ de Visual Studio sont présents sur windows-latest.
-      - name: Publish
-        shell: pwsh
-        run: ./build/publish.ps1 -Variant aot
-
-      - name: Upload browserrouter.exe
-        uses: actions/upload-artifact@v4
-        with:
-          name: browserrouter-win-x64
-          path: publish/aot/browserrouter.exe
-          if-no-files-found: error

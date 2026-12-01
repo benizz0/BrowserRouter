@@ -157,7 +157,7 @@ simulation\New-Sandbox.ps1 -Template Basic -Build -Launch   # tests de bout en b
 
 - **Tests :** unitaires xUnit, plus des tests d'intégration Win32 (chaîne des parents, registre dans une clé de test isolée).
 - **Simulation :** Windows Sandbox jetable, sans toucher à la machine hôte. Le scénario `Basic` (hors ligne, faux Chrome) vérifie le routage de bout en bout, l'injection de flags et l'absence de fichier écrit. Le scénario `Chrome` installe un vrai Chrome pour des tests manuels. Détails : [simulation/README.md](simulation/README.md).
-- **Intégration continue :** [GitHub Actions](.github/workflows/ci.yml), sur Windows, à chaque push sur `main` et pour chaque PR vers `main`. Build Release sans aucun avertissement accepté (`-warnaserror`), tests unitaires et d'intégration, résultats `.trx` en artefact. Sur `main`, l'exe Native AOT est ensuite publié en artefact `browserrouter-win-x64`.
+- **Intégration continue :** [GitHub Actions](.github/workflows/ci.yml), sur Windows, à chaque push sur `main` et pour chaque PR vers `main`. Build Release sans aucun avertissement accepté (`-warnaserror`), tests unitaires et d'intégration, résultats `.trx` en artefact. La CI est réservée aux tests : la publication se fait en local avec `build\publish.ps1`.
 - **Guide pour agents de code :** [AGENTS.md](AGENTS.md) (contraintes et invariants de sécurité).
 
 ### Variantes de publication
