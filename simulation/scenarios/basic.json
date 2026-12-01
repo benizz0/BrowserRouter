@@ -20,7 +20,17 @@
       { "urlContains": "unknown-browser.example", "browser": "netscape", "profile": "Ignored" }
     ]
   },
-  "callers": ["Postman.exe", "code.exe", "Unknown.exe"],
+  "callers": ["Postman.exe", "code.exe", "Unknown.exe", "Slack.exe"],
+  "shortcuts": [{ "name": "Slack.lnk", "target": "Slack.exe" }],
+  "chromeProfiles": [
+    { "directory": "Default", "name": "Personne 1" },
+    { "directory": "Profile 2", "name": "Travail & Co" }
+  ],
+  "firefoxProfiles": [
+    { "name": "perso", "default": true },
+    { "name": "Jean \"JD\" Dupont" },
+    { "name": "100% off" }
+  ],
   "cases": [
     {
       "name": "postman-oauth-callback",
@@ -133,6 +143,76 @@
       "mode": "dryrun",
       "url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=X",
       "expectProfile": "Profile 4"
+    },
+    {
+      "name": "context-menu-tree-exe",
+      "mode": "menutree",
+      "target": "Slack.exe",
+      "expectItems": [
+        ["BrowserRouter", "Chrome", "Dernier profil utilisé"],
+        ["BrowserRouter", "Chrome", "Incognito"],
+        ["BrowserRouter", "Chrome", "Default (Personne 1)"],
+        ["BrowserRouter", "Chrome", "Profile 2 (Travail & Co)"],
+        ["BrowserRouter", "Edge", "InPrivate"],
+        ["BrowserRouter", "Firefox", "Navigation privée"],
+        ["BrowserRouter", "Firefox", "perso (par défaut)"],
+        ["BrowserRouter", "Firefox", "Jean \"JD\" Dupont"],
+        ["BrowserRouter", "Aucune règle (cible par défaut)"]
+      ],
+      "expectMissing": [
+        ["BrowserRouter", "Firefox", "100% off"],
+        ["BrowserRouter", "Brave"]
+      ]
+    },
+    {
+      "name": "context-menu-tree-lnk-listed-once",
+      "mode": "menutree",
+      "target": "Slack.lnk",
+      "expectItems": [["BrowserRouter", "Chrome", "Profile 2 (Travail & Co)"]]
+    },
+    {
+      "name": "context-menu-exe-chrome-profile",
+      "mode": "contextmenu",
+      "target": "Slack.exe",
+      "menu": ["BrowserRouter", "Chrome", "Profile 2 (Travail & Co)"],
+      "caller": "Slack.exe",
+      "url": "https://example.com/?from=slack",
+      "expectProfile": "Profile 2"
+    },
+    {
+      "name": "context-menu-lnk-firefox-quoted-profile",
+      "mode": "contextmenu",
+      "target": "Slack.lnk",
+      "menu": ["BrowserRouter", "Firefox", "Jean \"JD\" Dupont"],
+      "caller": "Slack.exe",
+      "url": "https://example.com/?from=slack-lnk",
+      "expectBrowser": "firefox.exe",
+      "expectProfile": "Jean \"JD\" Dupont"
+    },
+    {
+      "name": "context-menu-edge-inprivate",
+      "mode": "contextmenu",
+      "target": "Slack.exe",
+      "menu": ["BrowserRouter", "Edge", "InPrivate"],
+      "caller": "Slack.exe",
+      "url": "https://example.com/?from=slack-edge",
+      "expectBrowser": "msedge.exe",
+      "expectProfile": null,
+      "expectIncognito": true
+    },
+    {
+      "name": "context-menu-no-rule-back-to-default",
+      "mode": "contextmenu",
+      "target": "Slack.exe",
+      "menu": ["BrowserRouter", "Aucune règle (cible par défaut)"],
+      "caller": "Slack.exe",
+      "url": "https://example.com/?from=slack-none",
+      "expectProfile": "Default"
+    },
+    {
+      "name": "context-menu-remove",
+      "mode": "removemenu",
+      "target": "Slack.exe"
     }
   ]
 }

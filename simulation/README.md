@@ -19,7 +19,7 @@ cd simulation
 ```
 
 La sandbox démarre, `setup.ps1` s'exécute au logon, puis `report.txt` s'affiche dans une fenêtre PowerShell (Notepad n'existe pas dans la sandbox Windows 11). Compter environ 40 s.
-Les résultats restent sur l'hôte dans `results\<horodatage>-<scénario>\` : `report.txt`, `fakechrome.jsonl`, `config.json`, `setup.log`.
+Les résultats restent sur l'hôte dans `results\<horodatage>-<scénario>\` : `report.txt`, `fakechrome.jsonl`, `config.json` (avant) et `config-after.json` (après les cas), `setup.log`, et pour le menu contextuel `context-menu.txt` (sortie de `--add-context-menu`) et `context-menu-tree.txt` (menu classique complet de chaque fichier testé, tel que le shell le construit).
 
 Une seule sandbox à la fois. Tout est effacé à la fermeture, sauf `results\`. Après une fermeture forcée, attendre une vingtaine de secondes avant d'en relancer une ; sinon elle peut rester bloquée au démarrage.
 
@@ -61,6 +61,7 @@ Dans `scenarios\basic.json`, section `cases` :
   "name": "mon-cas",
   "caller": "Postman.exe",            // doit figurer dans "callers"
   "mode": "exec",                     // exec | cmd | shell | dryrun (browserrouter --test, sans caller)
+                                      // | menutree | contextmenu | removemenu (voir Menu contextuel)
   "url": "https://example.com/?code=X",
   "expectProfile": "Profile 2",       // null = Chrome sans --profile-directory
   "expectBrowser": "msedge.exe",      // optionnel : chrome.exe (défaut), msedge.exe ou firefox.exe
@@ -70,6 +71,26 @@ Dans `scenarios\basic.json`, section `cases` :
 ```
 
 Vérifié pour chaque cas : navigateur lancé, profil reçu (`--profile-directory` ou `-P`), fenêtre privée (`--incognito`, `--inprivate` ou `-private-window`), URL intacte en dernier argument (derrière `--single-argument`, `-url` ou `-private-window`), et **aucun fichier autre que `config.json`** dans `%APPDATA%\BrowserRouter` (vie privée : pas de log, pas d'historique).
+### Menu contextuel
+
+Le menu est celui que construit vraiment le shell (menu classique, « Afficher d'autres options » sur Windows 11) : `scripts\ShellMenu.cs`, chargé par `Add-Type`, passe par `IContextMenu` et lit les sous-menus. `--add-context-menu` est lancé une fois avant les cas si le scénario en contient. Les profils affichés viennent de faux fichiers créés par `setup.ps1` : `chromeProfiles` (`Local State`), `firefoxProfiles` (`profiles.ini`), et `shortcuts` crée des `.lnk` vers les appelants.
+
+```json
+{ "name": "arbre", "mode": "menutree", "target": "Slack.lnk",
+  "expectItems": [["BrowserRouter", "Chrome", "Profile 2 (Travail & Co)"]],
+  "expectMissing": [["BrowserRouter", "Firefox", "100% off"]] }
+
+{ "name": "clic", "mode": "contextmenu", "target": "Slack.exe",
+  "menu": ["BrowserRouter", "Chrome", "Profile 2 (Travail & Co)"],
+  "caller": "Slack.exe", "url": "https://example.com/", "expectProfile": "Profile 2" }
+
+{ "name": "retrait", "mode": "removemenu", "target": "Slack.exe" }
+```
+
+- `menutree` : BrowserRouter apparaît une seule fois dans le menu de `target`, les chemins `expectItems` existent, les `expectMissing` non.
+- `contextmenu` : clique sur `menu` dans le menu de `target` (le shell lance `browserrouter --set-app`), vérifie que `config.json` a changé, puis route `url` depuis `caller` comme en mode `exec`.
+- `removemenu` : `--remove-context-menu`, puis plus aucune clé ni entrée BrowserRouter.
+
 En mode `dryrun`, on vérifie à la place que la sortie de `--test` (lue par un pipe) affiche le profil attendu, que Chrome n'est pas lancé, et la même absence de fichier.
 
 ## Limites
