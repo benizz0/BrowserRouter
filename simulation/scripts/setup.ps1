@@ -95,14 +95,15 @@ try {
         Show-File (Join-Path $ResultsDir 'report.txt')
     }
     else {
-        $router = Join-Path $routerDir 'router.exe'
-        # Registers BrowserRouter (HKCU) and opens Settings: pick BrowserRouter for HTTP/HTTPS by hand.
-        & $router --register | Out-File -FilePath (Join-Path $ResultsDir 'register.txt') -Encoding UTF8
+        $router = Join-Path $routerDir 'browserrouter.exe'
+        # Registers BrowserRouter and opens Settings: pick BrowserRouter for HTTP/HTTPS by hand.
+        # --machine (HKLM): Windows 11 24H2+ Settings only lists machine-registered browsers. Sandbox user is admin.
+        & $router --register --machine | Out-File -FilePath (Join-Path $ResultsDir 'register.txt') -Encoding UTF8
         $help = @"
 BrowserRouter sandbox - real Chrome
   Router : $router
   Config : $env:APPDATA\BrowserRouter\config.json
-  Log    : $env:APPDATA\BrowserRouter\router.log
+  (no log: use --test to see why a link goes to a profile)
 
 1. In the Settings window: Default apps > BrowserRouter > set HTTP and HTTPS to BrowserRouter.
 2. Through the default browser (ShellExecute, like a real app):
@@ -116,7 +117,6 @@ Direct calls (no association needed):
   & '$callersDir\Unknown.exe' call --exec '$router' 'https://example.com/?from=unknown'
   & '$callersDir\Postman.exe' call --cmd  '$router' 'https://example.com/?via=cmd'
   & '$callersDir\Unknown.exe' call --exec '$router' 'https://login.microsoftonline.com/'
-  Get-Content '$env:APPDATA\BrowserRouter\router.log' -Tail 5
 "@
         $helpFile = Join-Path $Local 'HELP.txt'
         Set-Content -Path $helpFile -Value $help -Encoding UTF8
@@ -129,7 +129,5 @@ catch {
     Show-File (Join-Path $ResultsDir 'report.txt')
 }
 finally {
-    $routerLog = Join-Path $env:APPDATA 'BrowserRouter\router.log'
-    if (Test-Path $routerLog) { Copy-Item $routerLog (Join-Path $ResultsDir 'router.log') -Force }
     Stop-Transcript | Out-Null
 }

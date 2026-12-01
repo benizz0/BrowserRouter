@@ -6,7 +6,7 @@ namespace BrowserRouter;
 
 /// <summary>
 /// Sortie des commandes (--test, --list-profiles…) pour un exe WinExe, qui n'a pas de console :
-/// 1. stdout redirigé (fichier / pipe, ex. "router.exe --test url | Out-Host") : écrit en UTF-8 ;
+/// 1. stdout redirigé (fichier / pipe, ex. "browserrouter --test url | Out-Host") : écrit en UTF-8 ;
 /// 2. lancé depuis une console : s'y attache (AttachConsole) et écrit en UTF-16 (WriteConsoleW) ;
 /// 3. sinon (double-clic, raccourci) : boîte de dialogue.
 /// </summary>

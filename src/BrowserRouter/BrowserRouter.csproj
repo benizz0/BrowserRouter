@@ -3,8 +3,13 @@
   <PropertyGroup>
     <!-- Pas de fenêtre console : le routeur est lancé par le shell à chaque clic. -->
     <OutputType>WinExe</OutputType>
-    <AssemblyName>router</AssemblyName>
+    <AssemblyName>browserrouter</AssemblyName>
     <RootNamespace>BrowserRouter</RootNamespace>
+    <!-- Icône (build\make-icon.ps1) : Windows en a besoin pour lister BrowserRouter dans Applications par défaut. -->
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Product>BrowserRouter</Product>
+    <AssemblyTitle>BrowserRouter</AssemblyTitle>
+    <Description>Ouvre chaque lien dans le profil Chrome de l'application appelante.</Description>
     <!-- LibraryImport (P/Invoke source-generated) + pointeurs. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Force System.Text.Json en mode source-generated (démarrage plus rapide). -->

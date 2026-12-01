@@ -5,7 +5,7 @@ namespace BrowserRouter.Tests;
 /// <summary>Écrit sous HKCU\Software\BrowserRouterTests\&lt;guid&gt; (jamais dans les vraies clés), nettoyé après chaque test.</summary>
 public sealed class RegistrationTests : IDisposable
 {
-    private const string Exe = @"C:\Tools\BrowserRouter\router.exe";
+    private const string Exe = @"C:\Tools\BrowserRouter\browserrouter.exe";
     private readonly string _rootPath = $@"Software\BrowserRouterTests\{Guid.NewGuid():N}";
     private readonly RegistryKey _root;
 
@@ -28,9 +28,97 @@ public sealed class RegistrationTests : IDisposable
     {
         Registration.Register(_root, Exe);
 
-        Assert.Equal("\"C:\\Tools\\BrowserRouter\\router.exe\" \"%1\"", Value(@"Software\Classes\BrowserRouterURL\shell\open\command"));
-        Assert.Equal("\"C:\\Tools\\BrowserRouter\\router.exe\",0", Value(@"Software\Classes\BrowserRouterURL\DefaultIcon"));
+        Assert.Equal("\"C:\\Tools\\BrowserRouter\\browserrouter.exe\" \"%1\"", Value(@"Software\Classes\BrowserRouterURL\shell\open\command"));
         Assert.Equal("", Value(@"Software\Classes\BrowserRouterURL", "URL Protocol"));
+    }
+
+    [Fact]
+    public void Register_IconReferences_AreUnquoted()
+    {
+        // Comme ChromeHTML / Firefox : "chemin,index" sans guillemets, même avec des espaces.
+        const string exe = @"C:\Program Files\Browser Router\browserrouter.exe";
+        Registration.Register(_root, exe);
+
+        const string expected = @"C:\Program Files\Browser Router\browserrouter.exe,0";
+        Assert.Equal(expected, Value(@"Software\Classes\BrowserRouterURL\DefaultIcon"));
+        Assert.Equal(expected, Value(@"Software\Classes\BrowserRouterURL\Application", "ApplicationIcon"));
+        Assert.Equal(expected, Value(@"Software\Clients\StartMenuInternet\BrowserRouter\DefaultIcon"));
+        Assert.Equal(expected, Value(@"Software\Clients\StartMenuInternet\BrowserRouter\Capabilities", "ApplicationIcon"));
+    }
+
+    [Fact]
+    public void Register_OnlyHttpAndHttps_NoFileAssociations()
+    {
+        Registration.Register(_root, Exe);
+
+        Assert.Null(_root.OpenSubKey(@"Software\Clients\StartMenuInternet\BrowserRouter\Capabilities\FileAssociations"));
+        Assert.Null(_root.OpenSubKey(@"Software\Classes\BrowserRouterHTML"));
+        Assert.Null(_root.OpenSubKey(@"Software\Classes\.html"));
+    }
+
+    [Fact]
+    public void Unregister_CleansLegacyHtmlKeys_KeepsOtherOpenWithEntries()
+    {
+        // Clés laissées par une version précédente qui déclarait .htm/.html.
+        using (RegistryKey legacy = _root.CreateSubKey(@"Software\Classes\BrowserRouterHTML\shell\open\command"))
+            legacy.SetValue("", "x");
+        using (RegistryKey openWith = _root.CreateSubKey(@"Software\Classes\.htm\OpenWithProgids"))
+        {
+            openWith.SetValue("FirefoxHTML", "");
+            openWith.SetValue("BrowserRouterHTML", "");
+        }
+
+        Registration.Unregister(_root);
+
+        Assert.Null(_root.OpenSubKey(@"Software\Classes\BrowserRouterHTML"));
+        using RegistryKey remaining = _root.OpenSubKey(@"Software\Classes\.htm\OpenWithProgids")!;
+        Assert.DoesNotContain("BrowserRouterHTML", remaining.GetValueNames());
+        Assert.Contains("FirefoxHTML", remaining.GetValueNames());
+    }
+
+    [Fact]
+    public void IsRegistered_ReflectsRegisterAndUnregister()
+    {
+        Assert.False(Registration.IsRegistered(_root));
+        Registration.Register(_root, Exe);
+        Assert.True(Registration.IsRegistered(_root));
+        Registration.Unregister(_root);
+        Assert.False(Registration.IsRegistered(_root));
+    }
+
+    [Fact]
+    public void CurrentDefaultProgId_PrefersUserChoiceLatest()
+    {
+        const string baseKey = @"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https";
+        using (RegistryKey old = _root.CreateSubKey(baseKey + @"\UserChoice"))
+            old.SetValue("ProgId", "ChromeHTML");
+        Assert.Equal("ChromeHTML", Registration.CurrentDefaultProgId(_root, "https"));
+
+        // Windows 11 25H2 : le nouveau choix va dans UserChoiceLatest\ProgId, l'ancien UserChoice reste.
+        using (RegistryKey latest = _root.CreateSubKey(baseKey + @"\UserChoiceLatest\ProgId"))
+            latest.SetValue("ProgId", "BrowserRouterURL");
+
+        Assert.Equal("BrowserRouterURL", Registration.CurrentDefaultProgId(_root, "https"));
+        Assert.True(Registration.IsDefaultBrowser(_root));
+    }
+
+    [Theory]
+    [InlineData(false, "ms-settings:defaultapps?registeredAppUser=BrowserRouter")]
+    [InlineData(true, "ms-settings:defaultapps?registeredAppMachine=BrowserRouter")]
+    public void DefaultAppsSettingsUri_DependsOnScope(bool machine, string expected)
+    {
+        Assert.Equal(expected, Registration.DefaultAppsSettingsUri(machine));
+    }
+
+    [Fact]
+    public void Register_WritesProgIdApplicationSubkey()
+    {
+        Registration.Register(_root, Exe);
+
+        const string app = @"Software\Classes\BrowserRouterURL\Application";
+        Assert.Equal("BrowserRouter", Value(app, "ApplicationName"));
+        Assert.False(string.IsNullOrEmpty(Value(app, "ApplicationDescription") as string));
+        Assert.Equal("BrowserRouter", Value(app, "ApplicationCompany"));
     }
 
     [Fact]
@@ -51,9 +139,9 @@ public sealed class RegistrationTests : IDisposable
     public void Register_IsIdempotent_AndUpdatesPath()
     {
         Registration.Register(_root, Exe);
-        Registration.Register(_root, @"D:\New\router.exe");
+        Registration.Register(_root, @"D:\New\browserrouter.exe");
 
-        Assert.Equal("\"D:\\New\\router.exe\" \"%1\"", Value(@"Software\Classes\BrowserRouterURL\shell\open\command"));
+        Assert.Equal("\"D:\\New\\browserrouter.exe\" \"%1\"", Value(@"Software\Classes\BrowserRouterURL\shell\open\command"));
     }
 
     [Fact]

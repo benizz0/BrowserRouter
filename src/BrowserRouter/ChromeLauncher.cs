@@ -29,7 +29,8 @@ internal static class ChromeLauncher
     /// --single-argument (comme le handler officiel de Chrome) : tout ce qui suit est UNE URL,
     /// jamais un flag. Empêche une "URL" du type --foo=bar d'injecter des options Chrome.
     /// </summary>
-    public static ProcessStartInfo BuildStartInfo(string chromePath, string? profile, string? url)
+    /// <param name="incognito">--incognito : fenêtre de navigation privée (du profil donné, sinon du dernier utilisé).</param>
+    public static ProcessStartInfo BuildStartInfo(string chromePath, string? profile, string? url, bool incognito = false)
     {
         var startInfo = new ProcessStartInfo(chromePath)
         {
@@ -38,6 +39,8 @@ internal static class ChromeLauncher
         };
         if (!string.IsNullOrEmpty(profile))
             startInfo.ArgumentList.Add("--profile-directory=" + profile);
+        if (incognito)
+            startInfo.ArgumentList.Add("--incognito");
         if (!string.IsNullOrEmpty(url))
         {
             startInfo.ArgumentList.Add("--single-argument");
@@ -47,8 +50,8 @@ internal static class ChromeLauncher
     }
 
     /// <remarks>Jamais de ShellExecute sur l'URL : on est le navigateur par défaut, ça bouclerait.</remarks>
-    public static void Launch(string chromePath, string? profile, string? url)
+    public static void Launch(string chromePath, string? profile, string? url, bool incognito = false)
     {
-        using Process? _ = Process.Start(BuildStartInfo(chromePath, profile, url));
+        using Process? _ = Process.Start(BuildStartInfo(chromePath, profile, url, incognito));
     }
 }

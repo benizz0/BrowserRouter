@@ -170,6 +170,38 @@ public class ChainRuleEngineTests
     }
 
     [Fact]
+    public void IncognitoRule_WithoutProfile()
+    {
+        var config = Config(new Rule { UrlContains = "banque", Incognito = true });
+
+        var decision = RuleEngine.Decide(config, [Proc(1, "a.exe")], "https://banque.example.com/");
+
+        Assert.True(decision.Incognito);
+        Assert.Null(decision.Profile);
+        Assert.Equal("rule#0 urlContains=banque incognito", decision.Reason);
+    }
+
+    [Fact]
+    public void IncognitoRule_WithProfile_KeepsBoth()
+    {
+        var config = Config(new Rule { Process = "Code.exe", Profile = "Profile 3", Incognito = true });
+
+        var decision = RuleEngine.Decide(config, [Proc(1, "Code.exe")], Url);
+
+        Assert.True(decision.Incognito);
+        Assert.Equal("Profile 3", decision.Profile);
+    }
+
+    [Fact]
+    public void Default_And_NonHttp_AreNeverIncognito()
+    {
+        var config = Config(new Rule { UrlContains = "nomatch", Incognito = true });
+
+        Assert.False(RuleEngine.Decide(config, [Proc(1, "a.exe")], Url).Incognito);
+        Assert.False(RuleEngine.Decide(config, [Proc(1, "a.exe")], "mailto:nomatch@example.com").Incognito);
+    }
+
+    [Fact]
     public void NonHttp_StillNoProfile_EvenIfUrlRuleWouldMatch()
     {
         var decision = RuleEngine.Decide(Config(UrlRule("mailto", "Profile 4")), [Proc(20, "Postman.exe")], "mailto:a@example.com");

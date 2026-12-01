@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Publie router.exe (win-x64) dans publish\<variante>\.
+  Publie browserrouter.exe (win-x64) dans publish\<variante>\.
 .DESCRIPTION
   Variantes :
     single           self-contained single-file, JIT
@@ -60,6 +60,6 @@ foreach ($name in $Variant) {
     dotnet publish $project -c $Configuration -r $Runtime -o $destination @($flags[$name])
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish a échoué pour la variante $name" }
 
-    $exe = Get-Item (Join-Path $destination 'router.exe')
+    $exe = Get-Item (Join-Path $destination 'browserrouter.exe')
     '{0,-16} {1,8:N1} Mo  {2}' -f $name, ($exe.Length / 1MB), $exe.FullName
 }

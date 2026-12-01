@@ -6,8 +6,10 @@
     "rules": [
       { "process": "Postman.exe", "urlContains": "/admin", "profile": "Profile 5" },
       { "process": "Postman.exe", "profile": "Profile 2" },
+      { "process": "Code.exe", "urlContains": "/private", "profile": "Profile 3", "incognito": true },
       { "process": "Code.exe", "profile": "Profile 3" },
-      { "urlContains": "login.microsoftonline.com", "profile": "Profile 4" }
+      { "urlContains": "login.microsoftonline.com", "profile": "Profile 4" },
+      { "urlContains": "incognito.example", "incognito": true }
     ]
   },
   "callers": ["Postman.exe", "code.exe", "Unknown.exe"],
@@ -17,8 +19,7 @@
       "caller": "Postman.exe",
       "mode": "exec",
       "url": "https://example.com/oauth/callback?code=SECRET123&state=xyz",
-      "expectProfile": "Profile 2",
-      "forbidInLog": "SECRET123"
+      "expectProfile": "Profile 2"
     },
     {
       "name": "code-lowercase-exe-name",
@@ -68,6 +69,22 @@
       "mode": "cmd",
       "url": "https://example.com/admin/users",
       "expectProfile": "Profile 5"
+    },
+    {
+      "name": "incognito-without-profile",
+      "caller": "Unknown.exe",
+      "mode": "exec",
+      "url": "https://incognito.example/page",
+      "expectProfile": null,
+      "expectIncognito": true
+    },
+    {
+      "name": "incognito-in-profile",
+      "caller": "code.exe",
+      "mode": "exec",
+      "url": "https://example.com/private/area",
+      "expectProfile": "Profile 3",
+      "expectIncognito": true
     },
     {
       "name": "dryrun-test-command",

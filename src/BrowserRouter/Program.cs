@@ -1,10 +1,12 @@
-using System.Diagnostics;
-
 namespace BrowserRouter;
 
 internal static class Program
 {
-    /// <summary>router.exe "&lt;url&gt;" → chaîne des parents → appelant → règle → Chrome → log.</summary>
+    /// <summary>
+    /// browserrouter "&lt;url&gt;" → chaîne des parents → appelant → règle → Chrome.
+    /// Rien n'est écrit sur disque à chaque clic (pas de log : URL et applications utilisées sont
+    /// des données personnelles). Pour comprendre une décision : browserrouter --test "&lt;url&gt;".
+    /// </summary>
     private static int Main(string[] args)
     {
         if (Commands.Identify(args) is Command command)
@@ -14,42 +16,32 @@ internal static class Program
             return result.ExitCode;
         }
 
-        var stopwatch = Stopwatch.StartNew();
         string? url = args.Length > 0 ? args[0] : null;
-        string directory = ConfigLoader.DefaultDirectory;
-
         var config = new RouterConfig();
-        IReadOnlyList<ProcessInfo> chain = [];
-        RouteDecision decision;
-        string? error = null;
+        string? profile = null;
+        bool incognito = false;
+        int exitCode = 0;
 
         try
         {
-            config = ConfigLoader.LoadOrCreate(directory);
-            chain = ParentProcessResolver.GetChain(Environment.ProcessId);
-            decision = RuleEngine.Decide(config, chain, url);
+            config = ConfigLoader.LoadOrCreate(ConfigLoader.DefaultDirectory);
+            RouteDecision decision = RuleEngine.Decide(config, ParentProcessResolver.GetChain(Environment.ProcessId), url);
+            (profile, incognito) = (decision.Profile, decision.Incognito);
         }
-        catch (Exception ex)
+        catch
         {
             // Ne jamais perdre un clic : Chrome sans profil.
-            error = Describe(ex);
-            decision = new RouteDecision(null, -1, "error");
+            exitCode = 1;
         }
 
-        string chromePath = ChromeLauncher.ResolveChromePath(config.ChromePath);
         try
         {
-            ChromeLauncher.Launch(chromePath, decision.Profile, url);
+            ChromeLauncher.Launch(ChromeLauncher.ResolveChromePath(config.ChromePath), profile, url, incognito);
         }
-        catch (Exception ex)
+        catch
         {
-            error = error is null ? Describe(ex) : $"{error} | {Describe(ex)}";
+            exitCode = 1;
         }
-
-        stopwatch.Stop();
-        Logger.Append(directory, Logger.Format(DateTimeOffset.Now, chain, url, decision, stopwatch.ElapsedMilliseconds, error));
-        return error is null ? 0 : 1;
+        return exitCode;
     }
-
-    private static string Describe(Exception ex) => $"{ex.GetType().Name}: {ex.Message}";
 }

@@ -4,16 +4,18 @@ Guide for coding agents working on this repository. User-facing docs: [README.md
 
 ## What this is
 
-`router.exe`: a Windows `http`/`https` handler registered as the default browser. It finds the calling process (parent), picks a Chrome profile from rules in `%APPDATA%\BrowserRouter\config.json`, and starts Chrome with `--profile-directory`. It runs on **every link click**, so startup time and robustness come first.
+`browserrouter.exe` (command `browserrouter`, `AssemblyName` = `browserrouter`): a Windows `http`/`https` handler registered as the default browser. It finds the calling process (parent), picks a Chrome profile from rules in `%APPDATA%\BrowserRouter\config.json`, and starts Chrome with `--profile-directory`. It runs on **every link click**, so startup time and robustness come first.
 
 ## Commands
 
 ```powershell
 dotnet build BrowserRouter.sln
 dotnet test BrowserRouter.sln
-build\publish.ps1                                   # Native AOT -> publish\aot\router.exe (needs VS C++ build tools)
+build\publish.ps1                                   # Native AOT -> publish\aot\browserrouter.exe (needs VS C++ build tools)
 build\publish.ps1 -Variant single,single-r2r,single-r2r-trim,aot
 build\benchmark.ps1 -Iterations 40 -OutFile docs\benchmark.md   # startup benchmark (PowerShell 7)
+build\install.ps1 -AllUsers [-Uninstall]            # machine install (UAC): Program Files + machine PATH + --register --machine
+build\install.ps1 [-Uninstall]                      # per-user install: %LOCALAPPDATA%\Programs\BrowserRouter + user PATH + --register
 simulation\build.ps1                                # publish router (aot) + SimHelper to simulation\out
 simulation\New-Sandbox.ps1 -Template Basic -Launch  # end-to-end run in Windows Sandbox
 ```
@@ -25,7 +27,8 @@ Always run `dotnet test` before you finish. Run the `Basic` sandbox scenario whe
 - **Iterate in steps** and keep each step small. Roadmap: 1 MVP ✅, 2 parent chain + `ignoredParents` + `urlContains` ✅, 3 `--register`/`--unregister`/`--list-profiles`/`--test` ✅, 4 publish variants + startup benchmark + final README ✅. New work: propose it as a small step first.
 - **Do not rewrite existing code between steps.** Extend it. Keep diffs focused.
 - After each step, show what changed and how to test it, then wait before starting the next step.
-- When a step lands, update the progress table in `README.md`, and drop the `skip` from any `simulation/scenarios/*.json` case that it unlocks.
+- When a feature lands, update the "Fonctionnalités" list and the relevant sections of `README.md`, and drop the `skip` from any `simulation/scenarios/*.json` case that it unlocks.
+- The repository is **public** (MIT, `LICENSE`). Never commit personal data: no real names, e-mails, machine names, user paths (`C:\Users\<name>`), tokens or keys, in code, docs, test data or commit metadata. Commits use the GitHub noreply identity configured in the repo.
 
 ## Hard constraints
 
@@ -40,26 +43,26 @@ Always run `dotnet test` before you finish. Run the `Basic` sandbox scenario whe
 
 1. **Never lose a click:** on any error or a non-`http(s)` URL, still start Chrome (without a profile). `Program.Main` must not throw.
 2. **Never `ShellExecute` the URL:** the router *is* the default browser, so it would loop.
-3. **Chrome arguments:** the URL always goes last, after `--single-argument`, so a URL can never inject Chrome flags. Use `ProcessStartInfo.ArgumentList`, never string concatenation.
-4. **Logs:** never log query strings, fragments or userinfo (OAuth codes and tokens). Pass URLs through `Logger.SanitizeUrl`. One line per call; logging must never throw.
-5. **Registration:** HKCU only, no admin. Never write or bypass `UserChoice` (protected by a hash): open `ms-settings:defaultapps` and let the user choose.
+3. **Chrome arguments:** order is `--profile-directory=<p>` (optional), `--incognito` (only when the matched rule has `"incognito": true`; never for the default profile or non-http URLs), then `--single-argument <url>`. The URL always goes last, after `--single-argument`, so a URL can never inject Chrome flags. Use `ProcessStartInfo.ArgumentList`, never string concatenation.
+4. **Privacy — no logging:** the router writes nothing to disk per click (no log, no history, no telemetry, no network). The only file it creates is `config.json`. URLs and caller processes are personal data: do not add a log file, debug trace, crash dump or "last decision" cache, even sanitized or opt-in, without the owner's explicit request. Diagnostics go through `--test` (on demand, console only). The `Basic` sandbox scenario fails if any file other than `config.json` appears in `%APPDATA%\BrowserRouter`.
+5. **Registration:** HKCU by default (no admin). HKLM only on explicit request: `--register --machine` / `--unregister --machine` (admin) and `install.ps1 -AllUsers` (one UAC prompt, `C:\Program Files\BrowserRouter`, machine `PATH`, then removes any per-user install to avoid a duplicate entry). Reason: Windows 11 24H2+ Settings > Default apps hides browsers registered only in HKCU, even though the shell lists them. `install.ps1` edits `Path` raw in the registry (keeps `REG_EXPAND_SZ` and unexpanded `%VARS%`) and adds/removes only its own directory. Register only `http`/`https` (no file associations). Never write or bypass `UserChoice` (protected by a hash): open `ms-settings:defaultapps` and let the user choose.
 6. **Rules:** the first match in file order wins. Process matching is case-insensitive, by name (with or without `.exe`) or by full path.
 7. **Caller:** the first process of the parent chain (nearest first, `ParentProcessResolver.DefaultMaxDepth` = 4 levels) that is not in `ignoredParents`. `process` rules match the caller only, not farther ancestors. `urlContains` is a case-insensitive substring of the full URL. `process` + `urlContains` in one rule = AND. A rule with neither condition is skipped.
-8. **Commands:** only exact names (`--register`, `--unregister`, `--list-profiles`, `--test`, `--config`, `--help`/`-h`/`/?`) are commands (`Commands.Identify`). Anything else is routed as a URL. Command output goes through `ConsoleOutput` (redirected handle, then parent console via `AttachConsole`, then `MessageBox`), never `Console.WriteLine`: the exe has no console. `--test` never starts Chrome and never writes `router.log`. Registry tests write only under `HKCU\Software\BrowserRouterTests\<guid>`. `--config` opens `config.json` through the shell's default verb for `.json` (never a hard-coded editor such as notepad), falls back to `openas`, and never overwrites an existing file. Tests must not run `--config` itself (it would open an editor).
+8. **Commands:** only exact names (`--register`, `--unregister`, `--list-profiles`, `--test`, `--config`, `--help`/`-h`/`/?`) are commands (`Commands.Identify`). Anything else is routed as a URL. Command output goes through `ConsoleOutput` (redirected handle, then parent console via `AttachConsole`, then `MessageBox`), never `Console.WriteLine`: the exe has no console. `--test` never starts Chrome and writes nothing. Registry tests write only under `HKCU\Software\BrowserRouterTests\<guid>`. `--config` opens `config.json` through the shell's default verb for `.json` (never a hard-coded editor such as notepad), falls back to `openas`, and never overwrites an existing file. Tests must not run `--config` itself (it would open an editor).
 
 ## Layout
 
 ```
-src/BrowserRouter/            router.exe
-tests/BrowserRouter.Tests/    xUnit (RuleEngine, Logger, Config, ChromeLauncher, Commands, Registration, ChromeProfiles, Win32 parent resolution)
+src/BrowserRouter/            browserrouter.exe
+tests/BrowserRouter.Tests/    xUnit (RuleEngine, Config, ChromeLauncher, Commands, Registration, ChromeProfiles, Win32 parent resolution)
   TestData/                   sample Chrome "Local State" (copied to the test output)
-build/                        publish.ps1 (variants single | single-r2r | single-r2r-trim | aot), benchmark.ps1
+build/                        publish.ps1 (variants single | single-r2r | single-r2r-trim | aot), benchmark.ps1, install.ps1
 docs/benchmark.md             generated by benchmark.ps1
 simulation/
   templates/*.wsb.template    Windows Sandbox configs with {{SIM_ROOT}} / {{RESULTS_DIR}} placeholders
   New-Sandbox.ps1, build.ps1  host-side scripts
   scripts/*.ps1               run INSIDE the sandbox
-  scenarios/*.json            router config + test cases (caller, mode, url, expectProfile, forbidInLog, skip)
+  scenarios/*.json            router config + test cases (caller, mode, url, expectProfile, expectIncognito, skip)
   tools/SimHelper/            fake caller (renamed Postman.exe…) and fake chrome.exe
 ```
 

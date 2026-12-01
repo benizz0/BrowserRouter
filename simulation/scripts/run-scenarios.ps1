@@ -1,13 +1,14 @@
 <#
-  Runs the cases of a scenario file against router.exe + fake chrome.exe and writes report.txt.
+  Runs the cases of a scenario file against browserrouter.exe + fake chrome.exe and writes report.txt.
   Windows PowerShell 5.1 compatible, ASCII-only. Normally called by setup.ps1 inside the sandbox.
 
   For each case:
-    caller (renamed SimHelper) -> router.exe <url> -> fake chrome.exe (appends its args to FAKECHROME_LOG)
+    caller (renamed SimHelper) -> browserrouter <url> -> fake chrome.exe (appends its args to FAKECHROME_LOG)
   Checks:
     - fake chrome received --profile-directory=<expectProfile> (or none when expectProfile is null)
+    - --incognito is passed only when expectIncognito is true
     - the URL is passed after --single-argument, unchanged
-    - forbidInLog does not appear in the router.log line (no OAuth code / token in logs)
+    - privacy: nothing but config.json is written to %APPDATA%\BrowserRouter (no log, no history)
 #>
 param(
     [Parameter(Mandatory)][string]$ScenarioFile,
@@ -17,15 +18,21 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$router = Join-Path $LocalRoot 'router\router.exe'
+$router = Join-Path $LocalRoot 'router\browserrouter.exe'
 $callersDir = Join-Path $LocalRoot 'callers'
 $fakeLog = Join-Path $ResultsDir 'fakechrome.jsonl'
-$routerLog = Join-Path $env:APPDATA 'BrowserRouter\router.log'
+$dataDir = Join-Path $env:APPDATA 'BrowserRouter'
 $env:FAKECHROME_LOG = $fakeLog   # inherited: caller -> router -> fake chrome
 
 function Get-LineCount([string]$Path) {
     if (Test-Path $Path) { return @(Get-Content $Path -Encoding UTF8).Count }
     return 0
+}
+
+# Privacy guard: the router must not leave any trace of URLs or callers on disk.
+function Get-UnexpectedFiles {
+    if (-not (Test-Path $dataDir)) { return @() }
+    return @(Get-ChildItem $dataDir -File -Recurse | Where-Object { $_.Name -ne 'config.json' } | ForEach-Object { $_.Name })
 }
 
 function Quote([string]$Value) { return '"' + $Value + '"' }
@@ -43,7 +50,7 @@ foreach ($case in $data.cases) {
 
     $errors = New-Object System.Collections.Generic.List[string]
 
-    # dryrun: router.exe --test <url> through a pipe. Checks the printed profile and that Chrome is NOT started.
+    # dryrun: browserrouter --test <url> through a pipe. Checks the printed profile and that Chrome is NOT started.
     if ($case.mode -eq 'dryrun') {
         $before = Get-LineCount $fakeLog
         $output = & $router --test $case.url | Out-String
@@ -53,6 +60,8 @@ foreach ($case in $data.cases) {
         }
         Start-Sleep -Milliseconds 500
         if ((Get-LineCount $fakeLog) -ne $before) { $errors.Add('--test started chrome') }
+        $unexpected = Get-UnexpectedFiles
+        if ($unexpected.Count -gt 0) { $errors.Add(("files written in {0}: {1}" -f $dataDir, ($unexpected -join ', '))) }
         if ($errors.Count -eq 0) { $lines.Add(("PASS  {0}  profile={1}" -f $case.name, $expected)); $passed++ }
         else { $lines.Add(("FAIL  {0}  {1}" -f $case.name, ($errors -join '; '))); $failed++ }
         continue
@@ -67,7 +76,6 @@ foreach ($case in $data.cases) {
     }
 
     $before = Get-LineCount $fakeLog
-    $routerBefore = Get-LineCount $routerLog
     # PS 5.1 joins ArgumentList without quoting: quote each argument ourselves.
     Start-Process -FilePath $caller -ArgumentList (($argList | ForEach-Object { Quote $_ }) -join ' ') -Wait
 
@@ -93,6 +101,12 @@ foreach ($case in $data.cases) {
             $errors.Add(("profile: expected '{0}', got '{1}'" -f $case.expectProfile, $actualProfile))
         }
 
+        $hasIncognito = [Array]::IndexOf($chromeArgs, '--incognito') -ge 0
+        $wantIncognito = [bool]$case.expectIncognito
+        if ($hasIncognito -ne $wantIncognito) {
+            $errors.Add(("incognito: expected {0}, got {1}" -f $wantIncognito, $hasIncognito))
+        }
+
         $index = [Array]::IndexOf($chromeArgs, '--single-argument')
         if ($index -lt 0 -or $index -ne $chromeArgs.Count - 2) {
             $errors.Add('--single-argument must be the second to last argument')
@@ -102,22 +116,18 @@ foreach ($case in $data.cases) {
         }
     }
 
-    $routerLine = ''
-    if ((Get-LineCount $routerLog) -gt $routerBefore) { $routerLine = Get-Content $routerLog -Tail 1 -Encoding UTF8 }
-    else { $errors.Add('no new line in router.log') }
-    if ($case.forbidInLog -and $routerLine.Contains($case.forbidInLog)) {
-        $errors.Add(("router.log contains '{0}'" -f $case.forbidInLog))
-    }
+    $unexpected = Get-UnexpectedFiles
+    if ($unexpected.Count -gt 0) { $errors.Add(("files written in {0}: {1}" -f $dataDir, ($unexpected -join ', '))) }
 
     if ($errors.Count -eq 0) {
-        $lines.Add(("PASS  {0}  profile={1}" -f $case.name, $actualProfile))
+        $suffix = if ($case.expectIncognito) { ' incognito' } else { '' }
+        $lines.Add(("PASS  {0}  profile={1}{2}" -f $case.name, $actualProfile, $suffix))
         $passed++
     }
     else {
         $lines.Add(("FAIL  {0}  {1}" -f $case.name, ($errors -join '; ')))
         $failed++
     }
-    $lines.Add("      log: $routerLine")
 }
 
 $summary = "{0} passed, {1} failed, {2} skipped" -f $passed, $failed, $skipped

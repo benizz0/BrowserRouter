@@ -1,8 +1,8 @@
 // SimHelper — outil de simulation pour BrowserRouter.
 //
 // Mode "appelant" (exe renommé Postman.exe, code.exe, ...) :
-//   SimHelper.exe call --exec  <router.exe> <url>  lance le routeur en enfant direct (sans association Windows)
-//   SimHelper.exe call --cmd   <router.exe> <url>  passe par cmd.exe /c (parent intermédiaire, étape 2)
+//   SimHelper.exe call --exec  <browserrouter.exe> <url>  lance le routeur en enfant direct (sans association Windows)
+//   SimHelper.exe call --cmd   <browserrouter.exe> <url>  passe par cmd.exe /c (parent intermédiaire, étape 2)
 //   SimHelper.exe call --shell <url>               ShellExecute(url) -> navigateur par défaut (étape 3, --register)
 //   Le processus reste vivant pendant que le routeur lit son parent.
 //

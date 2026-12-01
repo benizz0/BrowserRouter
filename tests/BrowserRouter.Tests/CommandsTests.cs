@@ -27,6 +27,17 @@ public class CommandsTests
         Assert.Null(Commands.Identify([arg]));
     }
 
+    [Theory]
+    [InlineData(new[] { "--register" }, false)]
+    [InlineData(new[] { "--register", "--machine" }, true)]
+    [InlineData(new[] { "--unregister", "--MACHINE" }, true)]
+    [InlineData(new[] { "--machine" }, false)]
+    [InlineData(new[] { "--register", "machine" }, false)]
+    public void IsMachineScope_OnlyExplicitFlagAfterCommand(string[] args, bool expected)
+    {
+        Assert.Equal(expected, Commands.IsMachineScope(args));
+    }
+
     [Fact]
     public void Identify_NoArgs_IsNotACommand()
     {
@@ -124,9 +135,23 @@ public class CommandsTests
         Assert.Contains("2. Postman.exe(20)  C:\\Apps\\Postman.exe  <- appelant", text);
         Assert.Contains("3. explorer.exe(10)  (chemin inaccessible)", text);
         Assert.Contains("Profil   : Profile 2", text);
-        Assert.Contains("Log      : https://example.com/cb" + Environment.NewLine, text);
+        Assert.Contains("Privée   : non", text);
+        Assert.DoesNotContain("Log ", text);
         Assert.Contains(@"Commande : C:\nope\chrome.exe ""--profile-directory=Profile 2"" --single-argument https://example.com/cb?code=SECRET", text);
         Assert.Contains("(chrome.exe introuvable)", text);
+    }
+
+    [Fact]
+    public void RenderTest_Incognito_ShowsFlagInCommand()
+    {
+        var config = new RouterConfig { Rules = [new Rule { UrlContains = "banque", Incognito = true }] };
+        const string url = "https://banque.example.com/";
+        RouteDecision decision = RuleEngine.Decide(config, [], url);
+
+        string text = Commands.RenderTest("c", config, [], url, decision, @"C:\nope\chrome.exe");
+
+        Assert.Contains("Privée   : oui (--incognito)", text);
+        Assert.Contains("--incognito --single-argument https://banque.example.com/", text);
     }
 
     [Fact]

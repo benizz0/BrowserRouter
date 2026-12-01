@@ -32,6 +32,22 @@ public class ChromeLauncherTests
     }
 
     [Fact]
+    public void Incognito_WithoutProfile_FlagBeforeUrl()
+    {
+        var startInfo = ChromeLauncher.BuildStartInfo(Chrome, null, "https://example.com/", incognito: true);
+
+        Assert.Equal(new[] { "--incognito", "--single-argument", "https://example.com/" }, startInfo.ArgumentList);
+    }
+
+    [Fact]
+    public void Incognito_WithProfile_ProfileThenIncognitoThenUrl()
+    {
+        var startInfo = ChromeLauncher.BuildStartInfo(Chrome, "Profile 3", "https://example.com/", incognito: true);
+
+        Assert.Equal(new[] { "--profile-directory=Profile 3", "--incognito", "--single-argument", "https://example.com/" }, startInfo.ArgumentList);
+    }
+
+    [Fact]
     public void NoUrl_NoArguments()
     {
         Assert.Empty(ChromeLauncher.BuildStartInfo(Chrome, null, null).ArgumentList);

@@ -2,9 +2,10 @@ namespace BrowserRouter;
 
 /// <param name="Profile">Dossier de profil Chrome, ou null = Chrome sans --profile-directory.</param>
 /// <param name="RuleIndex">Index de la règle appliquée, -1 si aucune.</param>
-/// <param name="Reason">Texte court pour le log.</param>
+/// <param name="Reason">Texte court affiché par --test.</param>
 /// <param name="Caller">Appelant retenu : premier ancêtre non ignoré, null si aucun.</param>
-internal sealed record RouteDecision(string? Profile, int RuleIndex, string Reason, ProcessInfo? Caller = null);
+/// <param name="Incognito">Navigation privée (--incognito), seulement si la règle appliquée le demande.</param>
+internal sealed record RouteDecision(string? Profile, int RuleIndex, string Reason, ProcessInfo? Caller = null, bool Incognito = false);
 
 internal static class RuleEngine
 {
@@ -34,7 +35,7 @@ internal static class RuleEngine
                 continue;
             if (hasUrl && !url!.Contains(rule.UrlContains!.Trim(), StringComparison.OrdinalIgnoreCase))
                 continue;
-            return new RouteDecision(NullIfEmpty(rule.Profile), i, DescribeRule(i, rule), caller);
+            return new RouteDecision(NullIfEmpty(rule.Profile), i, DescribeRule(i, rule), caller, rule.Incognito);
         }
 
         return new RouteDecision(NullIfEmpty(config.DefaultProfile), -1, "default", caller);
@@ -69,6 +70,8 @@ internal static class RuleEngine
             text += $" process={rule.Process}";
         if (!string.IsNullOrWhiteSpace(rule.UrlContains))
             text += $" urlContains={rule.UrlContains}";
+        if (rule.Incognito)
+            text += " incognito";
         return text;
     }
 

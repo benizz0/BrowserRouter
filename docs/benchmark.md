@@ -1,10 +1,10 @@
-# Démarrage de router.exe
+# Démarrage de browserrouter.exe
 
 Mesuré le 2026-11-30 avec `build\benchmark.ps1 -Iterations 40 -Warmup 3`.
 Machine : 13th Gen Intel(R) Core(TM) i5-1335U, Microsoft Windows NT 10.0.26200.0, SDK .NET 10.0.404, cible net8.0-windows win-x64.
 
-Temps mur de `router.exe --test <url>` : de `Process.Start` à la fin du processus, sortie redirigée.
-Même travail qu'un clic (config, chaîne des parents, règles) sans lancer Chrome ni écrire le log.
+Temps mur de `browserrouter --test <url>` : de `Process.Start` à la fin du processus, sortie redirigée.
+Même travail qu'un clic (config, chaîne des parents, règles) sans lancer Chrome.
 Ces temps incluent la création du processus par Windows, la même pour toutes les variantes.
 
 | Variante | Taille Mo | Min ms | Médiane ms | P90 ms | Moyenne ms |

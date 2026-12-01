@@ -4,9 +4,12 @@ using Microsoft.Win32;
 namespace BrowserRouter;
 
 /// <summary>
-/// Enregistrement comme navigateur (HKCU uniquement, pas d'admin).
-/// Le choix final du navigateur par défaut reste manuel : UserChoice est protégé par un hash,
-/// on ne l'écrit jamais, on se contente de le lire pour informer.
+/// Enregistrement comme navigateur pour http / https.
+/// Par défaut dans HKCU (sans admin). Avec --machine dans HKLM (admin) : Windows 11 24H2+ n'affiche dans
+/// Paramètres > Applications par défaut que les navigateurs enregistrés au niveau machine, même si le shell
+/// reconnaît le handler HKCU (SHAssocEnumHandlers le donne "recommandé").
+/// Dans les deux cas, le choix du navigateur par défaut reste manuel et par utilisateur : UserChoice est
+/// protégé par un hash, on ne l'écrit jamais, on se contente de le lire pour informer.
 /// </summary>
 internal static class Registration
 {
@@ -19,14 +22,21 @@ internal static class Registration
     public const string CapabilitiesKey = ClientKey + @"\Capabilities";
     public const string RegisteredApplicationsKey = @"Software\RegisteredApplications";
     private const string UserChoiceKeyFormat = @"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{0}\UserChoice";
+    // Windows 11 récent (constaté en 25H2) écrit le choix ici, et laisse l'ancien UserChoice tel quel.
+    private const string UserChoiceLatestKeyFormat = @"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{0}\UserChoiceLatest\ProgId";
+
+    // Anciennes clés .htm/.html (essai abandonné) : seulement supprimées par Unregister.
+    private const string LegacyHtmlProgId = "BrowserRouterHTML";
+    private static readonly string[] LegacyHtmlExtensions = [".htm", ".html"];
 
     public static readonly string[] Protocols = ["http", "https"];
 
     public static string OpenCommand(string exePath) => $"\"{exePath}\" \"%1\"";
 
-    public static string IconReference(string exePath) => $"\"{exePath}\",0";
+    /// <summary>Format attendu par Windows (doc, Chrome, Firefox) : chemin sans guillemets, virgule, index.</summary>
+    public static string IconReference(string exePath) => $"{exePath},0";
 
-    /// <param name="root">Registry.CurrentUser en production ; une sous-clé de test dans les tests.</param>
+    /// <param name="root">Registry.CurrentUser ou Registry.LocalMachine ; une sous-clé de test dans les tests.</param>
     public static void Register(RegistryKey root, string exePath)
     {
         using (RegistryKey progId = root.CreateSubKey(ProgIdKey))
@@ -36,6 +46,12 @@ internal static class Registration
             progId.SetValue("URL Protocol", "");
             SetDefault(progId, "DefaultIcon", IconReference(exePath));
             SetDefault(progId, @"shell\open\command", OpenCommand(exePath));
+            // Nom et icône affichés par Windows pour ce ProgID (comme ChromeHTML\Application).
+            using RegistryKey application = progId.CreateSubKey("Application");
+            application.SetValue("ApplicationName", AppName);
+            application.SetValue("ApplicationDescription", Description);
+            application.SetValue("ApplicationIcon", IconReference(exePath));
+            application.SetValue("ApplicationCompany", AppName);
         }
 
         using (RegistryKey client = root.CreateSubKey(ClientKey))
@@ -61,18 +77,40 @@ internal static class Registration
             registered.SetValue(AppName, CapabilitiesKey);
     }
 
-    /// <summary>Supprime uniquement ce que Register a créé.</summary>
+    /// <summary>Supprime uniquement ce que Register (ou une ancienne version) a créé.</summary>
     public static void Unregister(RegistryKey root)
     {
         root.DeleteSubKeyTree(ProgIdKey, throwOnMissingSubKey: false);
         root.DeleteSubKeyTree(ClientKey, throwOnMissingSubKey: false);
-        using RegistryKey? registered = root.OpenSubKey(RegisteredApplicationsKey, writable: true);
-        registered?.DeleteValue(AppName, throwOnMissingValue: false);
+        using (RegistryKey? registered = root.OpenSubKey(RegisteredApplicationsKey, writable: true))
+            registered?.DeleteValue(AppName, throwOnMissingValue: false);
+
+        root.DeleteSubKeyTree(@"Software\Classes\" + LegacyHtmlProgId, throwOnMissingSubKey: false);
+        foreach (string extension in LegacyHtmlExtensions)
+        {
+            using RegistryKey? openWith = root.OpenSubKey($@"Software\Classes\{extension}\OpenWithProgids", writable: true);
+            openWith?.DeleteValue(LegacyHtmlProgId, throwOnMissingValue: false);
+        }
     }
 
-    /// <summary>Lecture seule de UserChoice : ProgID choisi par l'utilisateur pour http / https.</summary>
+    /// <summary>Vrai si BrowserRouter est enregistré dans cette ruche (HKCU ou HKLM).</summary>
+    public static bool IsRegistered(RegistryKey root)
+    {
+        using RegistryKey? registered = root.OpenSubKey(RegisteredApplicationsKey);
+        return registered?.GetValue(AppName) is not null;
+    }
+
+    /// <summary>
+    /// Lecture seule du ProgID choisi par l'utilisateur pour http / https :
+    /// UserChoiceLatest\ProgId (Windows 11 récent) en priorité, sinon UserChoice.
+    /// </summary>
     public static string? CurrentDefaultProgId(RegistryKey root, string protocol)
     {
+        using (RegistryKey? latest = root.OpenSubKey(string.Format(UserChoiceLatestKeyFormat, protocol)))
+        {
+            if (latest?.GetValue("ProgId") is string latestProgId && latestProgId.Length > 0)
+                return latestProgId;
+        }
         using RegistryKey? key = root.OpenSubKey(string.Format(UserChoiceKeyFormat, protocol));
         return key?.GetValue("ProgId") as string;
     }
@@ -83,12 +121,16 @@ internal static class Registration
     public static void NotifyShell() =>
         NativeMethods.SHChangeNotify(NativeMethods.SHCNE_ASSOCCHANGED, NativeMethods.SHCNF_IDLIST, 0, 0);
 
-    /// <summary>Page "Applications par défaut" de BrowserRouter (Windows 11), sinon la page générale.</summary>
-    public static void OpenDefaultAppsSettings()
+    /// <summary>Lien vers la page "Applications par défaut" de BrowserRouter (Windows 11).</summary>
+    public static string DefaultAppsSettingsUri(bool machine) =>
+        $"ms-settings:defaultapps?{(machine ? "registeredAppMachine" : "registeredAppUser")}={AppName}";
+
+    /// <summary>Page "Applications par défaut" de BrowserRouter, sinon la page générale.</summary>
+    public static void OpenDefaultAppsSettings(bool machine)
     {
         try
         {
-            Process.Start(new ProcessStartInfo($"ms-settings:defaultapps?registeredAppUser={AppName}") { UseShellExecute = true })?.Dispose();
+            Process.Start(new ProcessStartInfo(DefaultAppsSettingsUri(machine)) { UseShellExecute = true })?.Dispose();
         }
         catch (System.ComponentModel.Win32Exception)
         {

@@ -20,7 +20,7 @@ $simRoot = $PSScriptRoot
 
 if ($Build) { & (Join-Path $simRoot 'build.ps1') }
 
-foreach ($required in 'out\router\router.exe', 'out\simhelper\SimHelper.exe') {
+foreach ($required in 'out\router\browserrouter.exe', 'out\simhelper\SimHelper.exe') {
     if (-not (Test-Path (Join-Path $simRoot $required))) {
         throw "$required manquant : lancer .\build.ps1 (ou ajouter -Build)."
     }

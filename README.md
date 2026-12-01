@@ -1,44 +1,133 @@
 # BrowserRouter
 
-Handler `http`/`https` pour Windows qui ouvre chaque lien dans le **bon profil Chrome selon l'application qui l'a demandé**.
+Navigateur par défaut « aiguilleur » pour Windows : chaque lien `http`/`https` s'ouvre dans le **bon profil Chrome selon l'application qui l'a demandé**.
 
-Cas typique : Postman, VS Code ou un autre outil lance son flux OAuth via `ShellExecute`. Le lien part vers le navigateur par défaut, et Chrome l'ouvre dans le dernier profil utilisé, rarement le bon. BrowserRouter s'enregistre comme navigateur par défaut, identifie le processus appelant, puis relance Chrome avec le bon `--profile-directory`.
+Cas typique : Postman, VS Code ou un autre outil lance son flux OAuth via `ShellExecute`. Le lien part vers le navigateur par défaut, et Chrome l'ouvre dans le dernier profil utilisé, rarement le bon. BrowserRouter est enregistré comme navigateur par défaut : il identifie le processus appelant, choisit le profil d'après tes règles, puis lance Chrome avec le bon `--profile-directory`.
 
 ```
-Postman.exe ──ShellExecute──▶ router.exe "https://…" ──▶ chrome.exe --profile-directory="Profile 2" --single-argument "https://…"
+Postman.exe ──ShellExecute──▶ browserrouter "https://…" ──▶ chrome.exe --profile-directory="Profile 2" --single-argument "https://…"
 ```
 
-## État d'avancement
+## Fonctionnalités
 
-| Étape | Contenu | État |
-|---|---|---|
-| 1. MVP | parent direct, règle `process`, lancement de Chrome, log | ✅ |
-| 2. Chaîne | remontée des parents (4 niveaux), `ignoredParents`, `urlContains` | ✅ |
-| 3. Commandes | `--register` / `--unregister`, `--list-profiles`, `--test` | ✅ |
-| 4. Finition | publication single-file, comparaison ReadyToRun / trim / Native AOT, README final | ✅ |
+- **Règles par application** (`process` : nom d'exe ou chemin complet) et/ou **par URL** (`urlContains`), combinables. La première règle qui correspond l'emporte.
+- **Remontée des parents** (4 niveaux) avec une liste de processus intermédiaires à ignorer (`cmd.exe`, `rundll32.exe`…).
+- **Navigation privée** par règle (`"incognito": true`), avec ou sans profil.
+- **Aucune trace** : rien n'est écrit sur disque à chaque clic, rien n'est envoyé sur le réseau.
+- **Rapide** : exe natif de 3 Mo (Native AOT), environ 30 ms par clic.
+- **Commandes** pour l'installer et le régler : `--register`, `--list-profiles`, `--config`, `--test` (simulation d'une décision).
+- **Un clic n'est jamais perdu** : en cas d'erreur ou de lien non `http(s)`, Chrome s'ouvre quand même, sans profil.
 
-## Build et tests
+Windows 10/11 x64, Google Chrome. Les autres navigateurs ne sont pas pris en charge (voir [Limites](#limites-connues)).
 
-Prérequis : Windows, SDK .NET 8 ou plus récent, PowerShell 7 pour les scripts `build\`.
+## Démarrage rapide
+
+Prérequis pour compiler : SDK .NET 8 ou plus récent, PowerShell 7, et les outils C++ de Visual Studio (Build Tools, charge de travail « Développement Desktop en C++ ») pour Native AOT.
+
+```powershell
+git clone https://github.com/benizz0/BrowserRouter.git
+cd BrowserRouter
+build\install.ps1 -AllUsers
+```
+
+1. **Installation :** `install.ps1 -AllUsers` publie l'exe, le copie dans `C:\Program Files\BrowserRouter\`, ajoute ce dossier au PATH machine et enregistre BrowserRouter comme navigateur (une invite UAC). Il retire aussi une éventuelle installation par utilisateur.
+2. **Navigateur par défaut :** dans la page **Paramètres > Applications par défaut > BrowserRouter** qui s'ouvre, choisis BrowserRouter pour **HTTP** et **HTTPS**. Windows protège ce choix (hash `UserChoice`) : il est forcément manuel, et BrowserRouter ne le contourne pas.
+3. **Profils :** dans un nouveau terminal, liste les profils Chrome :
+   ```powershell
+   browserrouter --list-profiles
+   ```
+4. **Règles :** ouvre la configuration avec l'éditeur associé aux `.json`. Elle est créée à partir d'un modèle commenté si elle n'existe pas.
+   ```powershell
+   browserrouter --config
+   ```
+5. **Vérification :** contrôle une décision sans ouvrir Chrome :
+   ```powershell
+   browserrouter --test "https://login.microsoftonline.com/" | Out-Host
+   ```
+
+**Mise à jour :** relancer `build\install.ps1 -AllUsers`.
+
+**Désinstallation :** choisir un autre navigateur par défaut, puis lancer `build\install.ps1 -AllUsers -Uninstall`. La configuration (`%APPDATA%\BrowserRouter`) est conservée.
+
+**Pourquoi l'admin :** Windows 11 24H2+ n'affiche dans Paramètres > Applications par défaut que les navigateurs enregistrés au niveau machine. Sans droits admin, `build\install.ps1` (sans `-AllUsers`) fait une installation par utilisateur (`%LOCALAPPDATA%\Programs\BrowserRouter`, PATH utilisateur, clés HKCU). Elle fonctionne, mais BrowserRouter ne pourra pas être choisi dans Paramètres sur ces versions de Windows.
+
+## Configuration
+
+`%APPDATA%\BrowserRouter\config.json`. Les commentaires `//` et les virgules finales sont acceptés :
+
+```jsonc
+{
+  // Chemin de chrome.exe (détecté au premier lancement).
+  "chromePath": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+
+  // Profil utilisé quand aucune règle ne correspond. "" = Chrome sans --profile-directory.
+  "defaultProfile": "Default",
+
+  // Processus intermédiaires sautés en remontant les parents.
+  "ignoredParents": ["cmd.exe", "rundll32.exe", "explorer.exe"],
+
+  // "profile" = NOM DU DOSSIER du profil Chrome, pas le nom affiché :
+  //   - browserrouter --list-profiles      (dossier, nom affiché, email de tous les profils)
+  //   - ou chrome://version dans le profil voulu : dernier dossier de "Chemin d'accès au profil"
+  //     (ex. ...\Google\Chrome\User Data\Profile 2  ->  "Profile 2")
+  "rules": [
+    { "process": "Postman.exe", "urlContains": "/admin", "profile": "Profile 5" },
+    { "process": "Postman.exe", "profile": "Profile 2" },
+    { "process": "Code.exe", "profile": "Profile 3" },
+    { "urlContains": "login.microsoftonline.com", "profile": "Profile 4" },
+    { "urlContains": "banque.example.com", "incognito": true },
+    { "process": "C:\\Tools\\MyApp\\MyApp.exe", "profile": "Profile 6" }
+  ]
+}
+```
+
+- **Appelant :** le routeur remonte jusqu'à 4 parents, du plus proche au plus lointain. L'appelant est le premier qui ne figure pas dans `ignoredParents`. Exemple : dans `Postman.exe → cmd.exe → browserrouter.exe`, l'appelant est `Postman.exe`.
+- **`ignoredParents` :** processus intermédiaires à sauter, avec la même syntaxe que `process`. Si la clé est absente, la liste par défaut est `cmd.exe`, `rundll32.exe`, `explorer.exe`. Si une app passe par un helper (`node.exe`, `python.exe`…), ajouter ce helper ici. `[]` désactive la liste.
+- **Priorité :** la première règle qui correspond l'emporte, dans l'ordre du fichier.
+- **`process` :** nom d'exe (`Postman.exe` ou `Postman`) ou chemin complet, insensible à la casse. Comparé à l'appelant uniquement.
+- **`urlContains` :** sous-chaîne de l'URL complète, insensible à la casse. Une règle `urlContains` seule s'applique quel que soit l'appelant.
+- **`process` + `urlContains` dans une même règle :** les deux doivent correspondre. Une règle sans aucune des deux conditions est ignorée.
+- **`"incognito": true` :** navigation privée (`--incognito`). Sans `profile`, la fenêtre privée de Chrome sans profil imposé ; avec `profile`, la fenêtre privée de ce profil. Si une stratégie d'entreprise désactive la navigation privée (`IncognitoModeAvailability`), Chrome ouvre une fenêtre normale.
+- **Aucune règle ne correspond :** `defaultProfile`. S'il est vide, Chrome s'ouvre sans `--profile-directory`.
+- **`chromePath` :** s'il est absent ou invalide, Chrome est cherché dans Program Files puis dans `%LOCALAPPDATA%`.
+- **Éditeur :** les éditeurs en mode JSON strict signalent les commentaires comme des erreurs. Le fichier reste valide pour BrowserRouter. Dans VS Code : `"files.associations": { "**/BrowserRouter/config.json": "jsonc" }`.
+
+## Commandes
+
+| Commande | Effet |
+|---|---|
+| `browserrouter "<url>"` | routage normal (c'est ce que Windows appelle à chaque clic) |
+| `--register [--machine]` | enregistre BrowserRouter comme navigateur pour `http`/`https` : ProgID `BrowserRouterURL`, `Software\Clients\StartMenuInternet\BrowserRouter`, `RegisteredApplications`. Dans HKCU par défaut, dans HKLM avec `--machine` (administrateur). Ouvre ensuite les paramètres si BrowserRouter n'est pas encore le navigateur par défaut |
+| `--unregister [--machine]` | supprime uniquement ces clés, dans la même ruche |
+| `--list-profiles [<chemin>]` | profils Chrome (dossier, nom affiché, email) lus dans `Local State`. `<chemin>` : un dossier `User Data` ou un fichier `Local State` |
+| `--config` | ouvre `config.json` avec l'application associée aux `.json` (« Ouvrir avec » sinon). Crée le modèle commenté s'il manque et indique si le JSON est valide |
+| `--test "<url>"` | affiche les parents (ignorés, appelant), la règle, le profil, la navigation privée et la commande Chrome, sans lancer Chrome |
+| `--help` | aide |
+
+`browserrouter.exe` n'a pas de fenêtre console (`WinExe`). Depuis PowerShell, ajouter `| Out-Host` pour attendre la fin et récupérer la sortie. Une sortie redirigée est écrite en UTF-8. Lancée par double-clic, une commande affiche son résultat dans une boîte de dialogue.
+
+## Vie privée
+
+BrowserRouter n'écrit **rien** sur disque à chaque clic : pas de log, pas d'historique des URL ni des applications utilisées, pas de télémétrie. Le seul fichier qu'il crée est `config.json`, et il ne fait aucun accès réseau.
+
+Pour comprendre pourquoi un lien part dans tel profil, utiliser `browserrouter --test "<url>"`. La décision est rejouée à la demande, affichée dans la console et jamais enregistrée.
+
+Les premières versions écrivaient `router.log` dans `%APPDATA%\BrowserRouter`. S'il existe encore, ce fichier peut être supprimé.
+
+## Développement
 
 ```powershell
 dotnet build BrowserRouter.sln
 dotnet test BrowserRouter.sln
+build\publish.ps1                                   # Native AOT -> publish\aot\browserrouter.exe
+simulation\New-Sandbox.ps1 -Template Basic -Build -Launch   # tests de bout en bout (Windows Sandbox)
 ```
 
-## Publication
+- **Tests :** unitaires xUnit, plus des tests d'intégration Win32 (chaîne des parents, registre dans une clé de test isolée).
+- **Simulation :** Windows Sandbox jetable, sans toucher à la machine hôte. Le scénario `Basic` (hors ligne, faux Chrome) vérifie le routage de bout en bout, l'injection de flags et l'absence de fichier écrit. Le scénario `Chrome` installe un vrai Chrome pour des tests manuels. Détails : [simulation/README.md](simulation/README.md).
+- **Guide pour agents de code :** [AGENTS.md](AGENTS.md) (contraintes et invariants de sécurité).
 
-```powershell
-build\publish.ps1
-```
-
-Produit `publish\aot\router.exe` : un exe natif de 3 Mo (Native AOT), sans runtime .NET à installer. Native AOT demande les outils C++ de Visual Studio (Build Tools, charge de travail « Développement Desktop en C++ »).
-
-Sans ces outils, publier la meilleure variante JIT :
-
-```powershell
-build\publish.ps1 -Variant single-r2r-trim
-```
+### Variantes de publication
 
 | Variante | Contenu | Taille | Démarrage (médiane) |
 |---|---|---|---|
@@ -47,152 +136,49 @@ build\publish.ps1 -Variant single-r2r-trim
 | `single-r2r-trim` | + trimming | 16,5 Mo | 63 ms |
 | **`aot`** (défaut) | Native AOT | **3 Mo** | **32 ms** |
 
-Les temps sont ceux de `router.exe --test <url>`, c'est-à-dire le travail d'un clic sans lancer Chrome, mesurés de la création du processus à sa fin. Machine : i5-1335U, Windows 11. Détail et méthode : [docs/benchmark.md](docs/benchmark.md). Pour refaire la mesure :
+Les temps sont ceux de `browserrouter --test <url>`, soit le travail d'un clic sans lancer Chrome, mesurés de la création du processus à sa fin (i5-1335U, Windows 11). Méthode et résultats : [docs/benchmark.md](docs/benchmark.md). Sans les outils C++ : `build\publish.ps1 -Variant single-r2r-trim`.
 
-```powershell
-build\publish.ps1 -Variant single,single-r2r,single-r2r-trim,aot
-build\benchmark.ps1 -Iterations 40 -OutFile docs\benchmark.md
-```
+- **ReadyToRun seul** n'apporte presque rien : le framework .NET est déjà précompilé.
+- **Le trimming** gagne environ 15 ms.
+- **Native AOT** divise le temps par 2,5. Le code s'y prête, car il n'utilise pas de réflexion : JSON source-generated et P/Invoke via `LibraryImport`. `IsAotCompatible` garde le build à 0 avertissement trim/AOT.
 
-Ce qu'on en retient :
-
-- **ReadyToRun seul** n'apporte presque rien (-4 ms). Le framework .NET est déjà précompilé : R2R ne compile en plus que le code du routeur, qui est petit.
-- **Le trimming** gagne environ 15 ms : moins de code à charger et à mapper.
-- **Native AOT** divise le temps par 2,5. Plus de JIT, plus de chargement de l'hôte .NET ni d'assemblies. Le code s'y prête sans modification, car il n'utilise pas de réflexion : JSON source-generated et P/Invoke via `LibraryImport`. `IsAotCompatible` active les analyseurs trim/AOT dès le build, pour que ça le reste.
-
-## Installation
-
-1. Copier `publish\aot\router.exe` à son emplacement définitif, par exemple `%LOCALAPPDATA%\Programs\BrowserRouter\`. Le chemin est inscrit dans le registre ; après un déplacement, relancer `--register`.
-2. Enregistrer BrowserRouter comme navigateur (HKCU, sans droits admin) :
-   ```powershell
-   router.exe --register
-   ```
-   La page **Paramètres > Applications par défaut > BrowserRouter** s'ouvre. Y choisir BrowserRouter pour **HTTP** et **HTTPS**. Cette étape est forcément manuelle : Windows protège ce choix par un hash (`UserChoice`), et BrowserRouter ne le contourne pas.
-3. Lister les profils Chrome pour écrire les règles :
-   ```powershell
-   router.exe --list-profiles
-   ```
-4. Éditer la configuration (`%APPDATA%\BrowserRouter\config.json`, créée avec un modèle sans règle si elle n'existe pas) :
-   ```powershell
-   router.exe --config
-   ```
-   Le fichier s'ouvre avec l'éditeur associé aux `.json` sur le poste.
-5. Vérifier une décision sans ouvrir Chrome :
-   ```powershell
-   router.exe --test "https://login.microsoftonline.com/" | Out-Host
-   ```
-
-Désinstallation : choisir un autre navigateur par défaut, puis lancer `router.exe --unregister`. Si BrowserRouter est encore le navigateur par défaut à ce moment-là, la commande le signale et rouvre les paramètres.
-
-## Commandes
-
-| Commande | Effet |
-|---|---|
-| `router.exe "<url>"` | routage normal (c'est ce que Windows appelle à chaque clic) |
-| `--register` | crée le ProgID `BrowserRouterURL`, `Software\Clients\StartMenuInternet\BrowserRouter` (Capabilities, URLAssociations http/https) et l'entrée `RegisteredApplications`, puis ouvre les paramètres |
-| `--unregister` | supprime uniquement ces clés |
-| `--list-profiles [<chemin>]` | lit `profile.info_cache` dans `Local State` : dossier, nom affiché, email. `<chemin>` (facultatif) : un dossier `User Data` ou un fichier `Local State` |
-| `--test "<url>"` | affiche la chaîne des parents (ignorés, appelant), la règle, le profil et la commande Chrome, sans lancer Chrome ni écrire de log |
-| `--config` | ouvre `config.json` avec l'application que Windows associe aux `.json` (la crée si besoin). Sans association, Windows propose « Ouvrir avec ». Indique aussi si le JSON actuel est valide |
-| `--help` | aide |
-
-`router.exe` n'a pas de fenêtre console (`WinExe`) :
-
-- **Lancé depuis un terminal :** la sortie s'affiche dans ce terminal, mais le shell n'attend pas la fin et réaffiche son prompt avant le texte. Ajouter `| Out-Host` pour que PowerShell attende.
-- **Sortie redirigée (pipe ou fichier) :** écrite en UTF-8.
-- **Double-clic sur un raccourci :** le résultat s'affiche dans une boîte de dialogue.
-
-## Configuration
-
-`%APPDATA%\BrowserRouter\config.json` :
-
-```json
-{
-  "chromePath": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "defaultProfile": "Default",
-  "ignoredParents": ["cmd.exe", "rundll32.exe", "explorer.exe"],
-  "rules": [
-    { "process": "Postman.exe", "urlContains": "/admin", "profile": "Profile 5" },
-    { "process": "Postman.exe", "profile": "Profile 2" },
-    { "process": "Code.exe", "profile": "Profile 3" },
-    { "urlContains": "login.microsoftonline.com", "profile": "Profile 4" },
-    { "process": "C:\\Tools\\MyApp\\MyApp.exe", "profile": "Profile 6" }
-  ]
-}
-```
-
-- **Appelant :** le routeur remonte jusqu'à 4 parents (du plus proche au plus lointain). L'appelant est le premier qui ne figure pas dans `ignoredParents`. Exemple : dans `Postman.exe → cmd.exe → router.exe`, l'appelant est `Postman.exe`.
-- **`ignoredParents` :** processus intermédiaires à sauter (même syntaxe que `process`). Par défaut, si la clé est absente : `cmd.exe`, `rundll32.exe`, `explorer.exe`. Si une app passe par un helper (`node.exe`, `python.exe`…), ajouter ce helper ici. `[]` désactive la liste.
-- **Priorité :** la première règle qui correspond l'emporte, dans l'ordre du fichier.
-- **`process` :** nom d'exe (`Postman.exe` ou `Postman`) ou chemin complet, insensible à la casse. Comparé à l'appelant uniquement, pas aux ancêtres plus lointains.
-- **`urlContains` :** sous-chaîne de l'URL complète, insensible à la casse. Une règle `urlContains` seule s'applique quel que soit l'appelant, même inconnu.
-- **`process` + `urlContains` dans une même règle :** les deux doivent correspondre (ET logique). Une règle sans aucune des deux conditions est ignorée.
-- **Aucune règle ne correspond :** `defaultProfile`. S'il est vide, Chrome s'ouvre sans `--profile-directory`.
-- **Lien non `http`/`https`, ou erreur :** Chrome s'ouvre sans profil. Un clic n'est jamais perdu.
-- **Format :** les commentaires `//` et les virgules finales sont tolérés.
-- **`chromePath` :** s'il est absent ou invalide, recherche dans Program Files puis dans `%LOCALAPPDATA%`.
-
-Le nom du dossier de chaque profil s'obtient avec `router.exe --list-profiles`, ou dans `chrome://version` (ligne « Chemin d'accès au profil »).
-
-## Log
-
-`%APPDATA%\BrowserRouter\router.log` contient une ligne par appel, avec des champs séparés par des tabulations :
+### Structure
 
 ```
-2026-11-26T10:12:03.418+01:00	chain=cmd.exe(9120) < Postman.exe(8412) < explorer.exe(4410)	caller=Postman.exe(8412)	url=https://example.com/oauth/callback	rule=rule#1 process=Postman.exe	profile=Profile 2	ms=14
-```
-
-`chain` liste les parents du plus proche au plus lointain (`A < B` : A lancé par B). `caller` est l'appelant retenu après `ignoredParents`.
-
-L'URL est réduite à schéma + hôte + chemin : pas de query string, de fragment ni d'identifiants, donc pas de code ni de token OAuth dans le log. Pour les schémas non web, seul le schéma est conservé. Au-delà de 1 Mo, le fichier est renommé `router.1.log`.
-
-## Simulation (Windows Sandbox)
-
-Tests de bout en bout dans une sandbox jetable, sans toucher à la config ni au navigateur par défaut de l'hôte :
-
-```powershell
-simulation\New-Sandbox.ps1 -Template Basic -Build -Launch
-```
-
-- `Basic` : réseau coupé, faux Chrome, cas automatiques, rapport PASS/FAIL dans `simulation\results\`.
-- `Chrome` : vrai Chrome installé dans la sandbox, tests manuels.
-
-Détails : [simulation/README.md](simulation/README.md).
-
-## Structure
-
-```
-src/BrowserRouter/        router.exe (WinExe, net8.0-windows)
+src/BrowserRouter/        browserrouter.exe (WinExe, net8.0-windows)
   Program.cs              point d'entrée : commande ou routage
-  Commands                --register, --unregister, --list-profiles, --test, --help
+  Commands                --register, --unregister, --list-profiles, --config, --test, --help
   ConsoleOutput           sortie des commandes (pipe, console parente ou boîte de dialogue)
-  Registration            clés HKCU, lecture seule de UserChoice
+  Registration            clés HKCU / HKLM, lecture seule du choix par défaut
   ChromeProfiles          lecture de Local State
-  ParentProcessResolver   chaîne des parents (NtQueryInformationProcess, repli Toolhelp32) + chemin d'image
+  ParentProcessResolver   chaîne des parents (NtQueryInformationProcess, repli Toolhelp32)
   RuleEngine              appelant (ignoredParents) + choix du profil
-  ChromeLauncher          construction de la ligne de commande Chrome
+  ChromeLauncher          ligne de commande Chrome
   Config                  modèle + System.Text.Json source-generated
-  Logger                  log une ligne, assainissement des URL, rotation
   NativeMethods           P/Invoke (LibraryImport)
 tests/BrowserRouter.Tests xUnit
-build/                    publish.ps1 (variantes), benchmark.ps1 (temps de démarrage)
+build/                    publish.ps1, benchmark.ps1, install.ps1, make-icon.ps1
 docs/benchmark.md         dernières mesures
 simulation/               Windows Sandbox : templates .wsb, scripts, scénarios, SimHelper
 ```
 
 ## Choix techniques
 
-- **Démarrage rapide :** publication Native AOT (environ 30 ms par clic). Pas de WMI ni de framework lourd. P/Invoke source-generated, JSON source-generated, `InvariantGlobalization`.
-- **Accès aux processus élevés :** `QueryFullProcessImageName` avec `PROCESS_QUERY_LIMITED_INFORMATION` suffit.
-- **PID recyclés :** un parent qui a démarré après l'enfant est ignoré.
-- **`--single-argument` :** comme le handler officiel de Chrome. Tout ce qui suit est traité comme une URL, jamais comme un flag ; une « URL » `--disable-web-security` ne peut pas injecter d'option.
-- **Jamais de `ShellExecute` sur l'URL :** le routeur étant le navigateur par défaut, il bouclerait sur lui-même.
+- **Processus élevés :** `QueryFullProcessImageName` avec `PROCESS_QUERY_LIMITED_INFORMATION` suffit pour lire leur chemin.
+- **PID recyclés :** un « parent » qui a démarré après l'enfant est ignoré.
+- **`--single-argument` :** comme le handler officiel de Chrome, tout ce qui suit est traité comme une URL et jamais comme un flag. Une « URL » `--disable-web-security` ne peut donc pas injecter d'option.
+- **Jamais de `ShellExecute` sur l'URL :** BrowserRouter étant le navigateur par défaut, il se relancerait lui-même en boucle.
+- **Windows 11 25H2 :** le choix du navigateur par défaut est stocké dans `UserChoiceLatest`. BrowserRouter le lit, en lecture seule, pour ses messages.
 
 ## Limites connues
 
-- **WAM / WebView2 :** les apps qui s'authentifient via Web Account Manager (Office, Teams, comptes Microsoft intégrés) ou une WebView2 embarquée n'ouvrent pas de navigateur. Rien à router.
-- **Apps UWP / packagées :** le lien passe par un broker système. Le parent vu est alors `svchost.exe`, `RuntimeBroker.exe` ou `explorer.exe`, pas l'app, et la remontée de chaîne ne retrouve pas l'app. Une règle `urlContains` reste possible.
+- **Chrome uniquement :** Chromium, Brave et Vivaldi acceptent les mêmes options via `chromePath`. Edge ignore `--incognito` (il attend `--inprivate`). Firefox n'est pas pris en charge.
+- **WAM / WebView2 :** les apps qui s'authentifient via Web Account Manager (Office, Teams, comptes Microsoft intégrés) ou une WebView2 embarquée n'ouvrent pas de navigateur : il n'y a rien à router.
+- **Apps UWP / packagées :** le lien passe par un broker système. Le parent vu est alors `svchost.exe`, `RuntimeBroker.exe` ou `explorer.exe`, pas l'app. Une règle `urlContains` reste possible.
 - **Parent déjà terminé :** si un intermédiaire (`cmd.exe /c start …`) s'est fermé avant la lecture, la chaîne s'arrête là. Le routeur retombe alors sur `urlContains` ou sur `defaultProfile`.
 - **Lancement indirect :** si l'app délègue l'ouverture à un processus déjà lancé (`explorer.exe`, service de mise à jour), le vrai appelant est invisible.
-- **Choix du navigateur par défaut :** il reste manuel (`ms-settings:defaultapps`). Le hash `UserChoice` l'empêche par script, et ce n'est volontairement pas contourné.
-- **Profils :** `--profile-directory` attend le nom du dossier (`Profile 2`), pas le nom affiché.
+- **Windows 11 24H2+ :** un navigateur enregistré seulement dans HKCU n'apparaît pas dans Paramètres > Applications par défaut, même si le shell le reconnaît. D'où `install.ps1 -AllUsers`. Même constat ailleurs : [LibrePhotos #3070](https://github.com/LibrePhotos/librephotos/pull/3070).
+
+## Licence
+
+[MIT](LICENSE) © 2026 benizz0

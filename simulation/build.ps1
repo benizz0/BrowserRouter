@@ -1,6 +1,6 @@
 <#
-  Publie router.exe et SimHelper.exe dans simulation\out\ (la Windows Sandbox n'a pas de runtime .NET 8).
-  router.exe : même variante que la livraison (build\publish.ps1, aot par défaut).
+  Publie browserrouter.exe et SimHelper.exe dans simulation\out\ (la Windows Sandbox n'a pas de runtime .NET 8).
+  browserrouter.exe : même variante que la livraison (build\publish.ps1, aot par défaut).
 #>
 [CmdletBinding()]
 param(

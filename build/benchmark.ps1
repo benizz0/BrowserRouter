@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Mesure le temps de démarrage de router.exe pour chaque variante publiée (publish\<variante>\router.exe).
+  Mesure le temps de démarrage de browserrouter.exe pour chaque variante publiée (publish\<variante>\browserrouter.exe).
 .DESCRIPTION
   Chaque mesure = temps mur entre Process.Start et la fin du processus, pour
-    router.exe --test <url>
+    browserrouter --test <url>
   --test fait le même travail qu'un clic (lecture de la config, chaîne des parents, règles),
-  sans lancer Chrome ni écrire le log : aucun effet de bord. La sortie est redirigée (pipe).
+  sans lancer Chrome : aucun effet de bord. La sortie est redirigée (pipe).
   Les variantes sont exécutées à tour de rôle pour que le bruit système les touche toutes.
   Les premiers lancements (Warmup) sont exclus : scan antivirus, cache disque.
 .EXAMPLE
@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 
 $targets = foreach ($name in $Variant) {
-    $exe = Join-Path $root "publish\$name\router.exe"
+    $exe = Join-Path $root "publish\$name\browserrouter.exe"
     if (Test-Path $exe) { [pscustomobject]@{ Name = $name; Exe = $exe; Times = [System.Collections.Generic.List[double]]::new() } }
     else { Write-Warning "$name ignorée : $exe absent (lancer build\publish.ps1 -Variant $name)" }
 }
@@ -84,13 +84,13 @@ if ($OutFile) {
     $sdk = (dotnet --version)
     $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim()
     $content = @(
-        '# Démarrage de router.exe',
+        '# Démarrage de browserrouter.exe',
         '',
         "Mesuré le $(Get-Date -Format 'yyyy-MM-dd') avec ``build\benchmark.ps1 -Iterations $Iterations -Warmup $Warmup``.",
         "Machine : $cpu, $([Environment]::OSVersion.VersionString), SDK .NET $sdk, cible net8.0-windows win-x64.",
         '',
-        'Temps mur de `router.exe --test <url>` : de `Process.Start` à la fin du processus, sortie redirigée.',
-        'Même travail qu''un clic (config, chaîne des parents, règles) sans lancer Chrome ni écrire le log.',
+        'Temps mur de `browserrouter --test <url>` : de `Process.Start` à la fin du processus, sortie redirigée.',
+        'Même travail qu''un clic (config, chaîne des parents, règles) sans lancer Chrome.',
         'Ces temps incluent la création du processus par Windows, la même pour toutes les variantes.',
         ''
     ) + $table

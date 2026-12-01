@@ -16,24 +16,26 @@ internal enum Command
 
 internal sealed record CommandResult(int ExitCode, string Text);
 
-/// <summary>Commandes en ligne (--register, --test…). Le mode normal "router.exe &lt;url&gt;" est dans Program.</summary>
+/// <summary>Commandes en ligne (--register, --test…). Le mode normal "browserrouter.exe &lt;url&gt;" est dans Program.</summary>
 internal static class Commands
 {
     public const string Usage = """
         BrowserRouter : ouvre chaque lien dans le profil Chrome de l'application appelante.
 
         Usage :
-          router.exe "<url>"                      route l'URL (appelé par Windows)
-          router.exe --register                   enregistre BrowserRouter comme navigateur (HKCU)
-          router.exe --unregister                 supprime cet enregistrement
-          router.exe --list-profiles [<chemin>]   profils Chrome : dossier, nom, email
+          browserrouter "<url>"                      route l'URL (appelé par Windows)
+          browserrouter --register [--machine]       enregistre BrowserRouter comme navigateur
+                                                  (HKCU ; --machine : HKLM, admin, requis pour
+                                                  apparaître dans Paramètres sur Windows 11 24H2+)
+          browserrouter --unregister [--machine]     supprime cet enregistrement
+          browserrouter --list-profiles [<chemin>]   profils Chrome : dossier, nom, email
                                                   (<chemin> : dossier "User Data" ou fichier "Local State")
-          router.exe --test "<url>"               chaîne des parents + décision, sans lancer Chrome
-          router.exe --config                     ouvre config.json avec l'application associée aux .json
-          router.exe --help
+          browserrouter --test "<url>"               chaîne des parents + décision, sans lancer Chrome
+          browserrouter --config                     ouvre config.json avec l'application associée aux .json
+          browserrouter --help
 
         Depuis PowerShell, "| Out-Host" fait attendre la fin de la commande :
-          router.exe --test "https://example.com" | Out-Host
+          browserrouter --test "https://example.com" | Out-Host
         """;
 
     /// <summary>Seuls les noms exacts sont des commandes ; tout le reste est traité comme une URL.</summary>
@@ -59,8 +61,8 @@ internal static class Commands
         {
             return command switch
             {
-                Command.Register => Register(),
-                Command.Unregister => Unregister(),
+                Command.Register => Register(IsMachineScope(args)),
+                Command.Unregister => Unregister(IsMachineScope(args)),
                 Command.ListProfiles => ListProfiles(args.Length > 1 ? args[1] : null),
                 Command.Test when args.Length == 2 => Test(args[1]),
                 Command.Config => OpenConfig(),
@@ -68,41 +70,72 @@ internal static class Commands
                 _ => new CommandResult(2, Usage),
             };
         }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return new CommandResult(1,
+                "Droits administrateur requis pour --machine (clés HKLM). Lancer la commande depuis un terminal " +
+                "administrateur, ou utiliser build\\install.ps1 -AllUsers qui demande l'élévation.");
+        }
         catch (Exception ex)
         {
             return new CommandResult(1, $"Erreur : {ex.GetType().Name}: {ex.Message}");
         }
     }
 
-    private static CommandResult Register()
+    /// <summary>--machine après la commande : enregistrement HKLM au lieu de HKCU.</summary>
+    public static bool IsMachineScope(string[] args) =>
+        args.Skip(1).Any(a => string.Equals(a, "--machine", StringComparison.OrdinalIgnoreCase));
+
+    private static CommandResult Register(bool machine)
     {
         string exePath = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'exe introuvable.");
-        Registration.Register(Registry.CurrentUser, exePath);
+        RegistryKey root = machine ? Registry.LocalMachine : Registry.CurrentUser;
+        string hive = machine ? "HKLM" : "HKCU";
+        Registration.Register(root, exePath);
         Registration.NotifyShell();
 
         var text = new StringBuilder()
-            .AppendLine("BrowserRouter enregistré (HKCU).")
+            .AppendLine($"BrowserRouter enregistré ({hive}).")
             .AppendLine($"  Commande : {Registration.OpenCommand(exePath)}")
-            .AppendLine($"  ProgID   : HKCU\\{Registration.ProgIdKey}")
-            .AppendLine($"  Client   : HKCU\\{Registration.ClientKey}")
+            .AppendLine($"  ProgID   : {hive}\\{Registration.ProgIdKey}")
+            .AppendLine($"  Client   : {hive}\\{Registration.ClientKey}")
             .AppendLine($"  Navigateur par défaut actuel : {DescribeDefaults()}")
-            .AppendLine()
-            .AppendLine("Étape manuelle (Windows protège ce choix) : dans Paramètres > Applications par défaut > BrowserRouter,")
-            .AppendLine("choisir BrowserRouter pour HTTP et HTTPS. La page vient d'être ouverte.")
-            .Append("Le chemin de l'exe est enregistré tel quel : après un déplacement, relancer --register.");
-        Registration.OpenDefaultAppsSettings();
+            .AppendLine();
+        if (machine && Registration.IsRegistered(Registry.CurrentUser))
+        {
+            text.AppendLine("Attention : un enregistrement HKCU existe aussi (doublon possible dans Paramètres).")
+                .AppendLine("Le retirer : browserrouter --unregister")
+                .AppendLine();
+        }
+        if (!machine)
+        {
+            text.AppendLine("Windows 11 24H2+ n'affiche dans Paramètres que les navigateurs enregistrés pour la machine :")
+                .AppendLine("si BrowserRouter n'y apparaît pas, utiliser --register --machine (admin) ou build\\install.ps1 -AllUsers.")
+                .AppendLine();
+        }
+        if (Registration.IsDefaultBrowser(Registry.CurrentUser))
+        {
+            text.AppendLine("BrowserRouter est déjà le navigateur par défaut pour http/https : rien d'autre à faire.");
+        }
+        else
+        {
+            text.AppendLine("Étape manuelle (Windows protège ce choix) : dans Paramètres > Applications par défaut > BrowserRouter,")
+                .AppendLine("choisir BrowserRouter pour HTTP et HTTPS. La page vient d'être ouverte.");
+            Registration.OpenDefaultAppsSettings(machine);
+        }
+        text.Append("Le chemin de l'exe est enregistré tel quel : après un déplacement, relancer --register.");
         return new CommandResult(0, text.ToString());
     }
 
     private static string DescribeDefaults() => string.Join(", ",
         Registration.Protocols.Select(p => $"{p}={Registration.CurrentDefaultProgId(Registry.CurrentUser, p) ?? "(non défini)"}"));
 
-    private static CommandResult Unregister()
+    private static CommandResult Unregister(bool machine)
     {
-        Registration.Unregister(Registry.CurrentUser);
+        Registration.Unregister(machine ? Registry.LocalMachine : Registry.CurrentUser);
         Registration.NotifyShell();
 
-        var text = new StringBuilder().Append("Enregistrement BrowserRouter supprimé (HKCU).");
+        var text = new StringBuilder().Append($"Enregistrement BrowserRouter supprimé ({(machine ? "HKLM" : "HKCU")}).");
         if (Registration.IsDefaultBrowser(Registry.CurrentUser))
         {
             text.AppendLine()
@@ -159,7 +192,7 @@ internal static class Commands
         try
         {
             RouterConfig config = ConfigLoader.Parse(File.ReadAllText(path));
-            return $"État actuel : JSON valide, {config.Rules.Count} règle(s). Vérifier après modification : router.exe --test \"<url>\"";
+            return $"État actuel : JSON valide, {config.Rules.Count} règle(s). Vérifier après modification : browserrouter --test \"<url>\"";
         }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
         {
@@ -184,7 +217,6 @@ internal static class Commands
             .AppendLine("BrowserRouter --test (dry-run : Chrome n'est pas lancé)")
             .AppendLine($"Config   : {configPath}")
             .AppendLine($"URL      : {url}")
-            .AppendLine($"Log      : {Logger.SanitizeUrl(url)}")
             .AppendLine("Parents (du plus proche au plus lointain) :");
 
         if (chain.Count == 0)
@@ -198,10 +230,11 @@ internal static class Commands
             text.AppendLine($"  {i + 1}. {process}  {process.Path ?? "(chemin inaccessible)"}{mark}");
         }
 
-        ProcessStartInfo startInfo = ChromeLauncher.BuildStartInfo(chromePath, decision.Profile, url);
+        ProcessStartInfo startInfo = ChromeLauncher.BuildStartInfo(chromePath, decision.Profile, url, decision.Incognito);
         text.AppendLine($"Appelant : {decision.Caller?.ToString() ?? "(aucun)"}")
             .AppendLine($"Règle    : {decision.Reason}")
             .AppendLine($"Profil   : {decision.Profile ?? "(aucun)"}")
+            .AppendLine($"Privée   : {(decision.Incognito ? "oui (--incognito)" : "non")}")
             .Append($"Commande : {FormatCommandLine(startInfo)}");
         if (!File.Exists(chromePath))
             text.Append("  (chrome.exe introuvable)");
