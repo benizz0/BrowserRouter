@@ -152,16 +152,20 @@ function Invoke-Appx([string]$Command) {
     if ($LASTEXITCODE -ne 0) { throw "Commande Appx en échec (code $LASTEXITCODE) : $Command" }
 }
 
-# Package d'identité du menu moderne (partie administrateur). Même version déjà enregistrée = refus : on retire d'abord.
+# Package d'identité du menu moderne (partie administrateur). Même version déjà enregistrée pour ce compte = refus :
+# on la retire d'abord, pour ce compte seulement (les autres utilisateurs qui l'ont enregistrée gardent leur menu).
 function Register-ShellPackage([string]$Directory) {
-    Unregister-ShellPackage
+    Unregister-ShellPackage -CurrentUser
     $msix = Join-Path $Directory 'BrowserRouter.Shell.msix'
     Invoke-Appx "Add-AppxPackage -Path '$msix' -ExternalLocation '$Directory' -AllowUnsigned"
     Write-Host "Package du menu contextuel moderne enregistré : $shellPackage"
 }
 
-function Unregister-ShellPackage {
-    Invoke-Appx "Get-AppxPackage -AllUsers -Name '$shellPackage' | ForEach-Object { Remove-AppxPackage -Package `$_.PackageFullName -AllUsers; Write-Output ('Package retiré : ' + `$_.PackageFullName) }"
+# Désinstallation : tous les comptes (les fichiers du dossier d'installation disparaissent pour tout le monde).
+# -CurrentUser : compte qui exécute la partie administrateur seulement (rafraîchissement).
+function Unregister-ShellPackage([switch]$CurrentUser) {
+    $scope = if ($CurrentUser) { '' } else { ' -AllUsers' }
+    Invoke-Appx "Get-AppxPackage$scope -Name '$shellPackage' | ForEach-Object { Remove-AppxPackage -Package `$_.PackageFullName$scope; Write-Output ('Package retiré : ' + `$_.PackageFullName) }"
 }
 
 # La DLL du menu reste chargée dans explorer.exe (Native AOT : jamais déchargée) : un fichier verrouillé est
