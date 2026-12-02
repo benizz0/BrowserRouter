@@ -20,6 +20,7 @@ Postman.exe ──ShellExecute──▶ browserrouter "https://…" ──▶ ch
 - **Rapide** : exe natif de 3 Mo (Native AOT), environ 30 ms par clic.
 - **Commandes** pour l'installer et le régler : `--register`, `--list-profiles`, `--config`, `--test` (simulation d'une décision), `--set-app` (règle d'une application, sans perdre les commentaires de `config.json`).
 - **Menu contextuel** : clic droit sur un `.exe` ou un raccourci, puis BrowserRouter, navigateur et profil. La règle de l'application est écrite dans `config.json` (`--add-context-menu`).
+- **Menu contextuel moderne (Windows 11)** : entrée BrowserRouter au premier niveau du menu, avec la cible actuelle de l'application cochée (`install.ps1 -AllUsers -ModernContextMenu`).
 - **Un clic n'est jamais perdu** : si le navigateur demandé est inconnu ou ne démarre pas, BrowserRouter se replie sur la cible par défaut, puis sur Chrome sans profil.
 
 Windows 10/11 x64.
@@ -136,6 +137,8 @@ Une règle et `default` ont les mêmes champs de cible, **tous facultatifs** :
 | `--set-app "<exe\|lnk>" --none` | supprime cette règle. Les règles `process` + `urlContains` ne sont jamais touchées |
 | `--add-context-menu` | crée ou rafraîchit le menu « BrowserRouter » du clic droit sur les `.exe` et `.lnk` (HKCU, sans admin). Voir [Menu contextuel](#menu-contextuel) |
 | `--remove-context-menu` | supprime ce menu. `--unregister` le supprime aussi |
+| `--add-modern-context-menu` | crée ou rafraîchit la liste du menu moderne de Windows 11 (HKCU). Voir [Menu contextuel moderne](#menu-contextuel-moderne-windows-11) |
+| `--remove-modern-context-menu` | supprime cette liste : le menu n'apparaît plus. `--unregister` la supprime aussi |
 | `--test "<url>"` | affiche les parents (ignorés, appelant), la règle, le navigateur, le profil, la navigation privée et la commande exacte, sans lancer le navigateur |
 | `--help` | aide |
 
@@ -172,6 +175,34 @@ Chaque entrée lance `browserrouter --set-app "<fichier cliqué>" <navigateur> [
 - Un nom de profil contenant `%` ou un caractère de contrôle n'est pas proposé (le shell interprète `%`). Les autres caractères, guillemets compris, sont échappés.
 - `--remove-context-menu` et `--unregister` suppriment seulement ces clés.
 
+### Menu contextuel moderne (Windows 11)
+
+```powershell
+build\install.ps1 -AllUsers -ModernContextMenu
+```
+
+Entrée « BrowserRouter » au premier niveau du menu contextuel de Windows 11 (sans « Afficher d'autres options »), sur les `.exe` et `.lnk`. La cible actuelle de l'application est cochée :
+
+```
+BrowserRouter  >
+  Chrome · Dernier profil utilisé
+  Chrome · Incognito
+✓ Chrome · Profile 2 (Travail)
+  ──────────
+  Edge · Dernier profil utilisé
+  Edge · InPrivate
+  ──────────
+  Aucune règle (cible par défaut)
+```
+
+- **Une liste à plat :** Windows n'accepte qu'un niveau de sous-menu dans ce menu.
+- **Composants :** `BrowserRouter.Shell.dll`, DLL COM (`IExplorerCommand`, Native AOT) chargée par l'Explorateur, et `BrowserRouter.Shell.msix`, package d'identité (« sparse package ») qui la déclare. `build\publish.ps1 -ModernContextMenu` les produit (outils C++ de Visual Studio et SDK Windows pour `MakeAppx.exe`).
+- **Installation :** `install.ps1 -AllUsers -ModernContextMenu` copie ces fichiers à côté de l'exe, enregistre le package (`Add-AppxPackage -AllowUnsigned -ExternalLocation`, partie administrateur) puis lance `browserrouter --add-modern-context-menu`. `install.ps1 -AllUsers -Uninstall` retire le package.
+- **Package non signé :** Windows 11 l'accepte en administrateur, pour tous les utilisateurs (`Publisher` avec l'OID « unsigned »). Microsoft réserve ce mode aux tests ; une signature sera nécessaire pour une diffusion large.
+- **Liste :** `--add-modern-context-menu` écrit navigateurs et profils dans `HKCU\Software\BrowserRouter\ContextMenu` (pas dans un fichier). À chaque ouverture du menu, la DLL relit cette liste et `config.json` pour cocher la règle de l'application, celle que `--set-app` modifie. Après l'ajout d'un profil ou d'un navigateur, relancer `--add-modern-context-menu`.
+- **Clic :** la DLL lance `browserrouter --set-app` avec les arguments séparés (`ArgumentList`). Elle n'écrit rien elle-même et ne fait aucun accès réseau.
+- **Mise à jour :** la DLL reste chargée dans `explorer.exe` ; `install.ps1` renomme l'ancienne et la supprime au prochain redémarrage.
+
 ## Vie privée
 
 BrowserRouter n'écrit **rien** sur disque à chaque clic : pas de log, pas d'historique des URL ni des applications utilisées, pas de télémétrie. Le seul fichier qu'il crée est `config.json`, et il ne fait aucun accès réseau.
@@ -187,10 +218,11 @@ dotnet build BrowserRouter.sln
 dotnet test BrowserRouter.sln
 build\publish.ps1                                   # Native AOT -> publish\aot\browserrouter.exe
 simulation\New-Sandbox.ps1 -Template Basic -Build -Launch   # tests de bout en bout (Windows Sandbox)
+simulation\New-Sandbox.ps1 -Template Modern -Build -Launch  # menu contextuel moderne (package + DLL)
 ```
 
 - **Tests :** unitaires xUnit, plus des tests d'intégration Win32 (chaîne des parents, registre dans une clé de test isolée).
-- **Simulation :** Windows Sandbox jetable, sans toucher à la machine hôte. Le scénario `Basic` (hors ligne, faux Chrome) vérifie le routage de bout en bout, l'injection de flags et l'absence de fichier écrit. Le scénario `Chrome` installe un vrai Chrome pour des tests manuels. Détails : [simulation/README.md](simulation/README.md).
+- **Simulation :** Windows Sandbox jetable, sans toucher à la machine hôte. Le scénario `Basic` (hors ligne, faux Chrome) vérifie le routage de bout en bout, l'injection de flags et l'absence de fichier écrit. Le scénario `Chrome` installe un vrai Chrome pour des tests manuels. Le scénario `Modern` installe le menu contextuel moderne et vérifie la coche et `--set-app` dans le menu construit par le shell. Détails : [simulation/README.md](simulation/README.md).
 - **Intégration continue :** [GitHub Actions](.github/workflows/ci.yml), sur Windows, à chaque push sur `main` et pour chaque PR vers `main`. Build Release sans aucun avertissement accepté (`-warnaserror`), tests unitaires et d'intégration, résultats `.trx` en artefact. La CI est réservée aux tests : la publication se fait en local avec `build\publish.ps1`.
 - **Guide pour agents de code :** [AGENTS.md](AGENTS.md) (contraintes et invariants de sécurité).
 
@@ -214,9 +246,10 @@ Les temps sont ceux de `browserrouter --test <url>`, soit le travail d'un clic s
 ```
 src/BrowserRouter/        browserrouter.exe (WinExe, net8.0-windows)
   Program.cs              point d'entrée : commande ou routage
-  Commands                --register, --unregister, --list-profiles, --config, --set-app, --add-context-menu, --test, --help
+  Commands                --register, --unregister, --list-profiles, --config, --set-app, --add-[modern-]context-menu, --test, --help
   AppRuleEditor           --set-app : modifie une règle dans le texte de config.json (commentaires conservés)
   ContextMenu             --add-context-menu : menu en cascade statique du clic droit (.exe, .lnk)
+  ModernContextMenu       --add-modern-context-menu : liste du menu moderne (HKCU), coche, arguments de --set-app
   ShellLink               cible d'un raccourci .lnk (format MS-SHLLINK, sans COM)
   ConsoleOutput           sortie des commandes (pipe, console parente ou boîte de dialogue)
   Registration            clés HKCU / HKLM, lecture seule du choix par défaut
@@ -228,6 +261,8 @@ src/BrowserRouter/        browserrouter.exe (WinExe, net8.0-windows)
   FirefoxProfiles         lecture de profiles.ini
   Config                  modèle + System.Text.Json source-generated
   NativeMethods           P/Invoke (LibraryImport)
+src/BrowserRouter.Shell/  BrowserRouter.Shell.dll : DLL COM du menu moderne (IExplorerCommand, Native AOT)
+  AppxManifest.xml        package d'identité (sparse package) : menu des .exe / .lnk + serveur COM
 tests/BrowserRouter.Tests xUnit
 build/                    publish.ps1, benchmark.ps1, install.ps1, make-icon.ps1
 docs/benchmark.md         dernières mesures
@@ -251,7 +286,7 @@ simulation/               Windows Sandbox : templates .wsb, scripts, scénarios,
 - **Lancement indirect :** si l'app délègue l'ouverture à un processus déjà lancé (`explorer.exe`, service de mise à jour), le vrai appelant est invisible.
 - **Windows 11 24H2+ :** un navigateur enregistré seulement dans HKCU n'apparaît pas dans Paramètres > Applications par défaut, même si le shell le reconnaît. D'où `install.ps1 -AllUsers`. Même constat ailleurs : [LibrePhotos #3070](https://github.com/LibrePhotos/librephotos/pull/3070).
 
-- **Menu contextuel sans case cochée :** une entrée statique est la même pour tous les `.exe`, elle ne peut pas montrer la cible actuelle d'une application. `browserrouter --test` ou `config.json` la donnent.
+- **Menu contextuel classique sans case cochée :** une entrée statique est la même pour tous les `.exe`, elle ne peut pas montrer la cible actuelle d'une application. Le menu moderne (Windows 11) la coche ; sinon `browserrouter --test` ou `config.json` la donnent.
 
 ## Licence
 

@@ -5,11 +5,13 @@
   .\New-Sandbox.ps1 -Template Basic -Build -Launch
 .EXAMPLE
   .\New-Sandbox.ps1 -Template Chrome -Launch
+.EXAMPLE
+  .\New-Sandbox.ps1 -Template Modern -Build -Launch
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Basic', 'Chrome')]
+    [ValidateSet('Basic', 'Chrome', 'Modern')]
     [string]$Template,
     [switch]$Build,
     [switch]$Launch
@@ -18,11 +20,13 @@ param(
 $ErrorActionPreference = 'Stop'
 $simRoot = $PSScriptRoot
 
-if ($Build) { & (Join-Path $simRoot 'build.ps1') }
+if ($Build) { & (Join-Path $simRoot 'build.ps1') -ModernContextMenu:($Template -eq 'Modern') }
 
-foreach ($required in 'out\router\browserrouter.exe', 'out\simhelper\SimHelper.exe') {
+$requiredFiles = @('out\router\browserrouter.exe', 'out\simhelper\SimHelper.exe')
+if ($Template -eq 'Modern') { $requiredFiles += @('out\router\BrowserRouter.Shell.dll', 'out\router\BrowserRouter.Shell.msix') }
+foreach ($required in $requiredFiles) {
     if (-not (Test-Path (Join-Path $simRoot $required))) {
-        throw "$required manquant : lancer .\build.ps1 (ou ajouter -Build)."
+        throw "$required manquant : lancer .\build.ps1 (-ModernContextMenu pour Modern), ou ajouter -Build."
     }
 }
 

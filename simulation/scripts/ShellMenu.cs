@@ -5,6 +5,7 @@
 //   ShellMenu.Has(path, labels)    -> true if the item at this label path exists
 //   ShellMenu.Count(path, label)   -> number of top-level items with this label
 //   ShellMenu.Invoke(path, labels) -> runs the item at this label path, e.g. BrowserRouter > Chrome > Default
+//   ShellMenu.IsChecked(path, labels) -> true if the item at this label path has a check mark
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -77,6 +78,7 @@ public static class ShellMenu
 
     private const uint IdFirst = 1, IdLast = 0x7FFF;
     private const uint CMF_NORMAL = 0x0;
+    private const uint MIIM_STATE = 0x1, MFS_CHECKED = 0x8;
     private const uint MIIM_ID = 0x2, MIIM_SUBMENU = 0x4, MIIM_STRING = 0x40, MIIM_FTYPE = 0x100;
     private const uint MFT_SEPARATOR = 0x800;
     private const uint WM_INITMENUPOPUP = 0x117;
@@ -108,6 +110,7 @@ public static class ShellMenu
         public string Label;
         public uint Id;
         public bool Separator;
+        public bool Checked;
         public List<Item> Children;
     }
 
@@ -124,6 +127,18 @@ public static class ShellMenu
         bool found = false;
         WithMenu(path, delegate (IContextMenu2 menu, List<Item> items) { found = Find(items, labels, labels.Length) != null; });
         return found;
+    }
+
+    /// <summary>True if the item at this label path exists and has a check mark (MFS_CHECKED).</summary>
+    public static bool IsChecked(string path, string[] labels)
+    {
+        bool isChecked = false;
+        WithMenu(path, delegate (IContextMenu2 menu, List<Item> items)
+        {
+            Item found = Find(items, labels, labels.Length);
+            isChecked = found != null && found.Checked;
+        });
+        return isChecked;
     }
 
     /// <summary>Number of top-level items with this label (a verb listed twice shows up twice).</summary>
@@ -227,11 +242,11 @@ public static class ShellMenu
         {
             var info = new MENUITEMINFO();
             info.cbSize = Marshal.SizeOf(typeof(MENUITEMINFO));
-            info.fMask = MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU | MIIM_STRING;
+            info.fMask = MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU | MIIM_STRING | MIIM_STATE;
             if (!GetMenuItemInfoW(hmenu, (uint)i, true, ref info))
                 continue;
             IntPtr subMenu = info.hSubMenu; // the second call (string only) does not keep it
-            var item = new Item { Id = info.wID, Separator = (info.fType & MFT_SEPARATOR) != 0, Label = "" };
+            var item = new Item { Id = info.wID, Separator = (info.fType & MFT_SEPARATOR) != 0, Checked = (info.fState & MFS_CHECKED) != 0, Label = "" };
             if (!item.Separator && info.cch > 0)
             {
                 IntPtr buffer = Marshal.AllocHGlobal((int)(info.cch + 1) * 2);
@@ -268,7 +283,7 @@ public static class ShellMenu
     {
         foreach (Item item in items)
         {
-            text.Append(indent).AppendLine(item.Separator ? "----" : item.Label);
+            text.Append(indent).AppendLine(item.Separator ? "----" : item.Checked ? item.Label + "  [x]" : item.Label);
             if (item.Children != null)
                 Write(text, item.Children, indent + "  ");
         }

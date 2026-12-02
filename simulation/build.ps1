@@ -1,19 +1,21 @@
 <#
   Publie browserrouter.exe et SimHelper.exe dans simulation\out\ (la Windows Sandbox n'a pas de runtime .NET 8).
   browserrouter.exe : même variante que la livraison (build\publish.ps1, aot par défaut).
+  -ModernContextMenu : ajoute BrowserRouter.Shell.dll / .msix (scénario Modern).
 #>
 [CmdletBinding()]
 param(
     [string]$Configuration = 'Release',
     [ValidateSet('single', 'single-r2r', 'single-r2r-trim', 'aot')]
-    [string]$RouterVariant = 'aot'
+    [string]$RouterVariant = 'aot',
+    [switch]$ModernContextMenu
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $PSScriptRoot 'out'
 
-& (Join-Path $root 'build\publish.ps1') -Variant $RouterVariant -Output (Join-Path $out 'router') -Configuration $Configuration
+& (Join-Path $root 'build\publish.ps1') -Variant $RouterVariant -Output (Join-Path $out 'router') -Configuration $Configuration -ModernContextMenu:$ModernContextMenu
 
 # SimHelper : self-contained single-file trimmed, copié plusieurs fois dans la sandbox (Postman.exe, code.exe, chrome.exe...).
 $simHelperOut = Join-Path $out 'simhelper'

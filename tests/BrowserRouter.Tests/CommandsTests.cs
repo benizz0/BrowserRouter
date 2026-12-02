@@ -13,6 +13,8 @@ public class CommandsTests
     [InlineData("--config", "Config")]
     [InlineData("--add-context-menu", "AddContextMenu")]
     [InlineData("--Remove-Context-Menu", "RemoveContextMenu")]
+    [InlineData("--add-modern-context-menu", "AddModernContextMenu")]
+    [InlineData("--remove-modern-context-menu", "RemoveModernContextMenu")]
     [InlineData("--help", "Help")]
     [InlineData("-h", "Help")]
     [InlineData("/?", "Help")]

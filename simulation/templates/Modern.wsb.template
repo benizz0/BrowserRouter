@@ -1,0 +1,40 @@
+<!--
+  BrowserRouter / scénario Modern (menu contextuel moderne de Windows 11, étape 5c)
+  Réseau coupé, faux navigateurs (SimHelper). L'utilisateur de la sandbox est administrateur :
+  le package d'identité non signé s'y enregistre (Add-AppxPackage -AllowUnsigned).
+  Prérequis : .\build.ps1 -ModernContextMenu (ou New-Sandbox.ps1 -Template Modern -Build).
+  Résultats : simulation\results\<horodatage>-Modern\report.txt
+-->
+<Configuration>
+  <Networking>Disable</Networking>
+  <VGpu>Disable</VGpu>
+  <AudioInput>Disable</AudioInput>
+  <VideoInput>Disable</VideoInput>
+  <PrinterRedirection>Disable</PrinterRedirection>
+  <MemoryInMB>2048</MemoryInMB>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>{{SIM_ROOT}}\out</HostFolder>
+      <SandboxFolder>C:\Sim\out</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>{{SIM_ROOT}}\scripts</HostFolder>
+      <SandboxFolder>C:\Sim\scripts</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>{{SIM_ROOT}}\scenarios</HostFolder>
+      <SandboxFolder>C:\Sim\scenarios</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>{{RESULTS_DIR}}</HostFolder>
+      <SandboxFolder>C:\Results</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Start-Process powershell.exe -ArgumentList '-NoExit -NoProfile -ExecutionPolicy Bypass -File C:\Sim\scripts\setup.ps1 -Scenario Modern'"</Command>
+  </LogonCommand>
+</Configuration>

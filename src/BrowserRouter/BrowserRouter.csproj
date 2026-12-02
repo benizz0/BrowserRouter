@@ -21,6 +21,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="BrowserRouter.Tests" />
+    <!-- DLL COM du menu contextuel moderne : réutilise le modèle du menu (ModernContextMenu) et la config. -->
+    <InternalsVisibleTo Include="BrowserRouter.Shell" />
   </ItemGroup>
 
 </Project>
