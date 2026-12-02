@@ -196,6 +196,8 @@ BrowserRouter  >
 ```
 
 - **Une liste à plat :** Windows n'accepte qu'un niveau de sous-menu dans ce menu.
+- **Icônes :** chaque entrée prend l'icône de l'exe de son navigateur (`<chemin>,0`).
+- **Séparateurs :** drapeau « séparateur avant » (`ECF_SEPARATORBEFORE`) sur la première entrée de chaque navigateur. Une entrée séparateur à part (`ECF_ISSEPARATOR`) n'est pas affichée par le menu moderne.
 - **Composants :** `BrowserRouter.Shell.dll`, DLL COM (`IExplorerCommand`, Native AOT) chargée par l'Explorateur, et `BrowserRouter.Shell.msix`, package d'identité (« sparse package ») qui la déclare. `build\publish.ps1 -ModernContextMenu` les produit (outils C++ de Visual Studio et SDK Windows pour `MakeAppx.exe`).
 - **Installation :** `install.ps1 -AllUsers -ModernContextMenu` copie ces fichiers à côté de l'exe, enregistre le package (`Add-AppxPackage -AllowUnsigned -ExternalLocation`, partie administrateur) puis lance `browserrouter --add-modern-context-menu`. `install.ps1 -AllUsers -Uninstall` retire le package.
 - **Package non signé :** Windows 11 l'accepte en administrateur, pour tous les utilisateurs (`Publisher` avec l'OID « unsigned »). Microsoft réserve ce mode aux tests ; une signature sera nécessaire pour une diffusion large.

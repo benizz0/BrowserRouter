@@ -27,7 +27,7 @@ Always run `dotnet test` before you finish. Run the `Basic` sandbox scenario whe
 
 ## Work method (from the project owner)
 
-- **Iterate in steps** and keep each step small. Roadmap: 1 MVP ✅, 2 parent chain + `ignoredParents` + `urlContains` ✅, 3 `--register`/`--unregister`/`--list-profiles`/`--test` ✅, 4 publish variants + startup benchmark + final README ✅, 5a `--set-app` ✅, 5b `--add-context-menu` ✅, 5c modern Windows 11 context menu (`--add-modern-context-menu`, `BrowserRouter.Shell`) ✅ (visual check of the check mark in the modern flyout still to confirm). New work: propose it as a small step first.
+- **Iterate in steps** and keep each step small. Roadmap: 1 MVP ✅, 2 parent chain + `ignoredParents` + `urlContains` ✅, 3 `--register`/`--unregister`/`--list-profiles`/`--test` ✅, 4 publish variants + startup benchmark + final README ✅, 5a `--set-app` ✅, 5b `--add-context-menu` ✅, 5c modern Windows 11 context menu (`--add-modern-context-menu`, `BrowserRouter.Shell`) ✅ (check mark confirmed in the modern flyout; separators via `ECF_SEPARATORBEFORE` still to confirm visually). New work: propose it as a small step first.
 - **Do not rewrite existing code between steps.** Extend it. Keep diffs focused.
 - After each step, show what changed and how to test it, then wait before starting the next step.
 - When a feature lands, update the "Fonctionnalités" list and the relevant sections of `README.md`, and drop the `skip` from any `simulation/scenarios/*.json` case that it unlocks.

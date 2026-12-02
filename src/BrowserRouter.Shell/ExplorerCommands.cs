@@ -145,11 +145,7 @@ internal sealed partial class RootCommand : IExplorerCommand
             {
                 var session = new MenuSession(exe, entries);
                 for (int i = 0; i < entries.Count; i++)
-                {
-                    if (entries[i].SeparatorBefore)
-                        commands.Add(new SeparatorCommand());
                     commands.Add(new EntryCommand(session, i));
-                }
             }
             enumCommands = Com.Interface(new CommandEnumerator(commands.ToArray(), 0), Com.IEnumExplorerCommand);
             return enumCommands == 0 ? HResult.E_FAIL : HResult.S_OK;
@@ -222,53 +218,11 @@ internal sealed partial class EntryCommand(MenuSession session, int index) : IEx
         }
     }
 
+    // Une entrée séparateur (ECF_ISSEPARATOR) n'est pas affichée par le menu moderne : drapeau « séparateur
+    // avant » sur la première entrée de chaque groupe à la place.
     public int GetFlags(out uint flags)
     {
-        flags = CommandBits.FlagDefault;
-        return HResult.S_OK;
-    }
-
-    public int EnumSubCommands(out nint enumCommands)
-    {
-        enumCommands = 0;
-        return HResult.E_NOTIMPL;
-    }
-}
-
-[GeneratedComClass]
-internal sealed partial class SeparatorCommand : IExplorerCommand
-{
-    public int GetTitle(nint itemArray, out nint name) => Com.String("", out name);
-
-    public int GetIcon(nint itemArray, out nint icon)
-    {
-        icon = 0;
-        return HResult.E_NOTIMPL;
-    }
-
-    public int GetToolTip(nint itemArray, out nint infoTip)
-    {
-        infoTip = 0;
-        return HResult.E_NOTIMPL;
-    }
-
-    public int GetCanonicalName(out Guid commandName)
-    {
-        commandName = Guid.Empty;
-        return HResult.S_OK;
-    }
-
-    public int GetState(nint itemArray, int okToBeSlow, out uint commandState)
-    {
-        commandState = CommandBits.StateEnabled;
-        return HResult.S_OK;
-    }
-
-    public int Invoke(nint itemArray, nint bindContext) => HResult.E_NOTIMPL;
-
-    public int GetFlags(out uint flags)
-    {
-        flags = CommandBits.FlagIsSeparator;
+        flags = Entry.SeparatorBefore ? CommandBits.FlagSeparatorBefore : CommandBits.FlagDefault;
         return HResult.S_OK;
     }
 

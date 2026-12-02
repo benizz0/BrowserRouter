@@ -63,7 +63,7 @@ internal static class CommandBits
 
     public const uint FlagDefault = 0x0;
     public const uint FlagHasSubCommands = 0x1;
-    public const uint FlagIsSeparator = 0x8;
+    public const uint FlagSeparatorBefore = 0x20;
 }
 
 /// <summary>Lecture des éléments sélectionnés (IShellItemArray / IShellItem) par leur vtable.</summary>
