@@ -218,8 +218,8 @@ internal sealed partial class EntryCommand(MenuSession session, int index) : IEx
         }
     }
 
-    // Une entrée séparateur (ECF_ISSEPARATOR) n'est pas affichée par le menu moderne : drapeau « séparateur
-    // avant » sur la première entrée de chaque groupe à la place.
+    // Le menu moderne n'affiche aucun séparateur (ni ECF_ISSEPARATOR ni ECF_SEPARATORBEFORE) ; ce drapeau
+    // sert au menu classique construit par le shell (« Afficher d'autres options »).
     public int GetFlags(out uint flags)
     {
         flags = Entry.SeparatorBefore ? CommandBits.FlagSeparatorBefore : CommandBits.FlagDefault;
