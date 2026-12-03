@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Text;
 using Microsoft.Win32;
 
@@ -23,6 +24,7 @@ internal sealed record ContextMenuBrowser(BrowserTarget Browser, IReadOnlyList<C
 /// ni admin. Chaque entrée lance « browserrouter --set-app "%1" … ».
 /// Doc : https://learn.microsoft.com/windows/win32/shell/creating-static-cascading-menus
 /// </summary>
+[SupportedOSPlatform("windows")]
 internal static class ContextMenu
 {
     public const string VerbName = "BrowserRouter";
@@ -61,8 +63,8 @@ internal static class ContextMenu
         {
             if (browser.Type == BrowserType.Firefox)
             {
-                string ini = FirefoxProfiles.DefaultProfilesIniPath;
-                return File.Exists(ini)
+                string? ini = FirefoxProfiles.DefaultProfilesIniPath;
+                return ini is not null && File.Exists(ini)
                     ? FirefoxProfiles.Parse(Commands.ReadShared(ini)).Select(FirefoxLabel).ToList()
                     : [];
             }

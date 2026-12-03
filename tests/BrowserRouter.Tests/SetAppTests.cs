@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 
@@ -243,6 +244,7 @@ public class AppRuleEditorTests
     }
 }
 
+[SupportedOSPlatform("windows")]
 public class ShellLinkTests
 {
     private static readonly byte[] Clsid = new Guid("00021401-0000-0000-c000-000000000046").ToByteArray();
@@ -303,7 +305,7 @@ public class ShellLinkTests
 
     private static readonly byte[] IdList = [6, 0, 4, 0, 1, 2, 0, 0]; // IDListSize = 6 : un item de 4 octets + TerminalID
 
-    [Theory]
+    [WindowsTheory]
     [InlineData(true)]
     [InlineData(false)]
     public void LinkInfo_LocalBasePath(bool unicode)
@@ -315,7 +317,7 @@ public class ShellLinkTests
         Assert.Equal(@"C:\Apps\Postman\Postman.exe", ShellLink.ReadTarget(lnk));
     }
 
-    [Fact]
+    [WindowsFact]
     public void EnvironmentBlock_WhenNoLinkInfo()
     {
         byte[] lnk = [.. Header(0x1 | 0x80 | 0x200), .. IdList, .. EnvironmentBlock(@"%SystemRoot%\notepad.exe"), 0, 0, 0, 0];
@@ -323,7 +325,7 @@ public class ShellLinkTests
         Assert.Equal(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\notepad.exe"), ShellLink.ReadTarget(lnk));
     }
 
-    [Fact]
+    [WindowsFact]
     public void IdListOnly_HasNoTarget()
     {
         byte[] lnk = [.. Header(0x1), .. IdList, 0, 0, 0, 0];
@@ -331,7 +333,7 @@ public class ShellLinkTests
         Assert.Null(ShellLink.ReadTarget(lnk));
     }
 
-    [Theory]
+    [WindowsTheory]
     [InlineData(new byte[] { 1, 2, 3 })]
     [InlineData(new byte[0])]
     public void NotALink_Throws(byte[] data)
@@ -339,7 +341,7 @@ public class ShellLinkTests
         Assert.Throws<InvalidDataException>(() => ShellLink.ReadTarget(data));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Truncated_Throws()
     {
         byte[] lnk = [.. Header(0x1 | 0x2), .. IdList, .. LinkInfo(@"C:\A\", "a.exe", true).AsSpan(0, 10)];
@@ -348,7 +350,7 @@ public class ShellLinkTests
     }
 
     /// <summary>Raccourci réel créé par le shell Windows (WScript.Shell), pas seulement un fichier synthétique.</summary>
-    [Fact]
+    [WindowsFact]
     public void RealShortcut_CreatedByWindows()
     {
         string directory = Path.Combine(Path.GetTempPath(), "BrowserRouterTests", Guid.NewGuid().ToString("N"));
@@ -369,6 +371,7 @@ public class ShellLinkTests
     }
 }
 
+[SupportedOSPlatform("windows")]
 internal static class TestShortcuts
 {
     /// <summary>Crée un .lnk avec WScript.Shell (COM, réservé aux tests : le routeur n'utilise pas COM).</summary>
@@ -514,7 +517,8 @@ public class SetAppCommandTests : IDisposable
         Assert.Equal(1, Run(text, "edge").ExitCode);
     }
 
-    [Fact]
+    [WindowsFact]
+    [SupportedOSPlatform("windows")]
     public void SetApp_Shortcut_UsesItsExeTarget()
     {
         string lnk = Path.Combine(_directory, "Postman.lnk");
@@ -526,7 +530,8 @@ public class SetAppCommandTests : IDisposable
         Assert.Equal("Postman.exe", rule.Process);
     }
 
-    [Fact]
+    [WindowsFact]
+    [SupportedOSPlatform("windows")]
     public void SetApp_ShortcutToNonExe_IsRefused()
     {
         string document = Path.Combine(_directory, "notes.txt");

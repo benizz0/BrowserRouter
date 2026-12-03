@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using System.Text;
 using Microsoft.Win32;
 
@@ -81,18 +82,18 @@ internal static class Commands
     {
         try
         {
+            if (IsWindowsOnly(command))
+            {
+                if (!OperatingSystem.IsWindows())
+                    return NotSupported(args[0]);
+                return RunWindowsOnly(command, args);
+            }
             return command switch
             {
-                Command.Register => Register(IsMachineScope(args)),
-                Command.Unregister => Unregister(IsMachineScope(args)),
                 Command.ListProfiles => ListProfiles(args.Length > 1 ? args[1] : null),
                 Command.Test when args.Length == 2 => Test(args[1]),
                 Command.Config => OpenConfig(),
                 Command.SetApp => SetApp(args, ConfigLoader.DefaultDirectory),
-                Command.AddContextMenu => AddContextMenu(),
-                Command.RemoveContextMenu => RemoveContextMenu(),
-                Command.AddModernContextMenu => AddModernContextMenu(),
-                Command.RemoveModernContextMenu => RemoveModernContextMenu(),
                 Command.Help => new CommandResult(0, Usage),
                 _ => new CommandResult(2, Usage),
             };
@@ -109,10 +110,31 @@ internal static class Commands
         }
     }
 
+    /// <summary>Commandes qui n'existent que sous Windows (registre, menus de l'Explorateur).</summary>
+    public static bool IsWindowsOnly(Command command) => command is Command.Register or Command.Unregister
+        or Command.AddContextMenu or Command.RemoveContextMenu or Command.AddModernContextMenu or Command.RemoveModernContextMenu;
+
+    /// <summary>Réponse d'une commande propre à Windows sur un autre OS : un message, jamais une exception.</summary>
+    public static CommandResult NotSupported(string commandName) =>
+        new(1, $"{commandName} : commande disponible seulement sous Windows pour l'instant.");
+
+    [SupportedOSPlatform("windows")]
+    private static CommandResult RunWindowsOnly(Command command, string[] args) => command switch
+    {
+        Command.Register => Register(IsMachineScope(args)),
+        Command.Unregister => Unregister(IsMachineScope(args)),
+        Command.AddContextMenu => AddContextMenu(),
+        Command.RemoveContextMenu => RemoveContextMenu(),
+        Command.AddModernContextMenu => AddModernContextMenu(),
+        Command.RemoveModernContextMenu => RemoveModernContextMenu(),
+        _ => new CommandResult(2, Usage),
+    };
+
     /// <summary>--machine après la commande : enregistrement HKLM au lieu de HKCU.</summary>
     public static bool IsMachineScope(string[] args) =>
         args.Skip(1).Any(a => string.Equals(a, "--machine", StringComparison.OrdinalIgnoreCase));
 
+    [SupportedOSPlatform("windows")]
     private static CommandResult Register(bool machine)
     {
         string exePath = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'exe introuvable.");
@@ -154,9 +176,11 @@ internal static class Commands
         return new CommandResult(0, text.ToString());
     }
 
+    [SupportedOSPlatform("windows")]
     private static string DescribeDefaults() => string.Join(", ",
         Registration.Protocols.Select(p => $"{p}={Registration.CurrentDefaultProgId(Registry.CurrentUser, p) ?? "(non défini)"}"));
 
+    [SupportedOSPlatform("windows")]
     private static CommandResult Unregister(bool machine)
     {
         bool hadMenu = ContextMenu.IsInstalled(Registry.CurrentUser) || ModernContextMenu.IsInstalled(Registry.CurrentUser);
@@ -201,7 +225,10 @@ internal static class Commands
         }
         else if (browser.Type == BrowserType.Firefox)
         {
-            path = FirefoxProfiles.DefaultProfilesIniPath;
+            string? ini = FirefoxProfiles.DefaultProfilesIniPath;
+            if (ini is null)
+                return new CommandResult(1, "Dossier des profils de Firefox inconnu sur cet OS : browserrouter --list-profiles \"<profiles.ini>\"");
+            path = ini;
         }
         else
         {
@@ -243,12 +270,24 @@ internal static class Commands
     }
 
     /// <summary>
-    /// Ouvre config.json avec l'application que Windows associe aux .json (verbe par défaut).
-    /// Sans association : boîte "Ouvrir avec" de Windows. Jamais d'éditeur imposé.
+    /// Ouvre config.json avec l'application associée aux .json (Windows seulement pour l'instant ;
+    /// ailleurs, seul le chemin est affiché).
     /// </summary>
     private static CommandResult OpenConfig()
     {
         string path = EnsureConfigFile(ConfigLoader.DefaultDirectory);
+        if (OperatingSystem.IsWindows())
+            OpenWithShell(path);
+        return new CommandResult(0, $"Config : {path}{Environment.NewLine}{DescribeConfigState(path)}");
+    }
+
+    /// <summary>
+    /// Verbe par défaut de Windows pour les .json. Sans association : boîte "Ouvrir avec" de Windows.
+    /// Jamais d'éditeur imposé.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static void OpenWithShell(string path)
+    {
         try
         {
             // ErrorDialog = true : pas de SEE_MASK_FLAG_NO_UI, Windows peut proposer "Ouvrir avec".
@@ -258,7 +297,6 @@ internal static class Commands
         {
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = "openas" })?.Dispose();
         }
-        return new CommandResult(0, $"Config : {path}{Environment.NewLine}{DescribeConfigState(path)}");
     }
 
     /// <summary>Chemin de config.json ; crée le modèle s'il manque, sans jamais réécrire un fichier existant.</summary>
@@ -285,6 +323,7 @@ internal static class Commands
     }
 
     /// <summary>--add-context-menu : menu « BrowserRouter » du clic droit sur les .exe et .lnk (HKCU).</summary>
+    [SupportedOSPlatform("windows")]
     private static CommandResult AddContextMenu()
     {
         string exePath = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'exe introuvable.");
@@ -305,6 +344,7 @@ internal static class Commands
             .ToString());
     }
 
+    [SupportedOSPlatform("windows")]
     private static CommandResult RemoveContextMenu()
     {
         ContextMenu.Remove(Registry.CurrentUser);
@@ -316,6 +356,7 @@ internal static class Commands
     /// --add-modern-context-menu : liste du menu moderne de Windows 11 dans HKCU, lue par BrowserRouter.Shell.dll
     /// à chaque ouverture du menu. Le package d'identité qui déclare la DLL est installé par build\install.ps1.
     /// </summary>
+    [SupportedOSPlatform("windows")]
     private static CommandResult AddModernContextMenu()
     {
         string exePath = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'exe introuvable.");
@@ -341,6 +382,7 @@ internal static class Commands
             .ToString());
     }
 
+    [SupportedOSPlatform("windows")]
     private static CommandResult RemoveModernContextMenu()
     {
         ModernContextMenu.Remove(Registry.CurrentUser);
@@ -444,6 +486,8 @@ internal static class Commands
             return path;
         if (!extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase))
             throw new IOException($"Attendu : un fichier .exe ou un raccourci .lnk vers un .exe ({path}).");
+        if (!OperatingSystem.IsWindows())
+            throw new IOException($"Raccourcis .lnk : Windows seulement pour l'instant ({path}).");
 
         string? target = ShellLink.ReadTarget(File.ReadAllBytes(path));
         if (string.IsNullOrWhiteSpace(target))

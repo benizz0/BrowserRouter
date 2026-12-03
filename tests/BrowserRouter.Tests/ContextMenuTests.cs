@@ -1,9 +1,11 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using Microsoft.Win32;
 
 namespace BrowserRouter.Tests;
 
 /// <summary>Écrit sous HKCU\Software\BrowserRouterTests\&lt;guid&gt; (jamais dans les vraies clés), nettoyé après chaque test.</summary>
+[SupportedOSPlatform("windows")]
 public sealed class ContextMenuTests : IDisposable
 {
     private const string Exe = @"C:\Program Files\BrowserRouter\browserrouter.exe";
@@ -31,7 +33,7 @@ public sealed class ContextMenuTests : IDisposable
     private static ContextMenuBrowser Firefox(params ContextMenuProfile[] profiles) =>
         new(new BrowserTarget("firefox", BrowserType.Firefox, @"Z:\absent\firefox.exe"), profiles);
 
-    [Fact]
+    [WindowsFact]
     public void BuildItems_OneSubmenuPerBrowser_ThenNoRuleAfterSeparator()
     {
         List<ContextMenuItem> items = ContextMenu.BuildItems(Exe,
@@ -58,7 +60,7 @@ public sealed class ContextMenuTests : IDisposable
         Assert.Equal($"{QuotedExe} --set-app \"%1\" \"firefox\" --profile \"perso\"", items[2].Children![2].Command);
     }
 
-    [Fact]
+    [WindowsFact]
     public void BuildItems_NoBrowser_OnlyNoRuleWithoutSeparator()
     {
         ContextMenuItem item = Assert.Single(ContextMenu.BuildItems(Exe, []));
@@ -66,7 +68,7 @@ public sealed class ContextMenuTests : IDisposable
         Assert.False(item.SeparatorBefore);
     }
 
-    [Theory]
+    [WindowsTheory]
     [InlineData("Profile 2")]
     [InlineData("Jean \"JD\" Dupont")]
     [InlineData(@"fin\")]
@@ -88,7 +90,7 @@ public sealed class ContextMenuTests : IDisposable
         Assert.True(request.Target.Incognito);
     }
 
-    [Theory]
+    [WindowsTheory]
     [InlineData("100%")]
     [InlineData("%1")]
     [InlineData("a\nb")]
@@ -102,7 +104,7 @@ public sealed class ContextMenuTests : IDisposable
         Assert.Equal([ContextMenu.LastProfileLabel, "Navigation privée", "ok"], items[0].Children!.Select(c => c.Label));
     }
 
-    [Theory]
+    [WindowsTheory]
     [InlineData("-evil")]
     [InlineData("my%browser")]
     public void BuildItems_SkipsBrowserNamesThatCannotBeEscaped(string name)
@@ -113,7 +115,7 @@ public sealed class ContextMenuTests : IDisposable
         Assert.Equal([ContextMenu.NoRuleLabel], items.Select(i => i.Label));
     }
 
-    [Theory]
+    [WindowsTheory]
     [InlineData("Perso & Pro", "Perso && Pro")]
     [InlineData("@shell32.dll,-1", " @shell32.dll,-1")]
     [InlineData("a\r\nb", "a  b")]
@@ -122,7 +124,7 @@ public sealed class ContextMenuTests : IDisposable
         Assert.Equal(expected, ContextMenu.MenuLabel(label));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Install_WritesCascadeForExeAndLnk()
     {
         List<ContextMenuItem> items = ContextMenu.BuildItems(Exe,
@@ -151,7 +153,7 @@ public sealed class ContextMenuTests : IDisposable
         Assert.True(ContextMenu.IsInstalled(_root));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Install_Again_RemovesStaleEntries()
     {
         ContextMenu.Install(_root, Exe, ContextMenu.BuildItems(Exe,
@@ -165,7 +167,7 @@ public sealed class ContextMenuTests : IDisposable
         Assert.Equal(@"D:\New\browserrouter.exe,0", Value(@"Software\Classes\exefile\shell\BrowserRouter", "Icon"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Remove_DeletesOwnKeys_AndEmptyParentsItCreated()
     {
         ContextMenu.Install(_root, Exe, ContextMenu.BuildItems(Exe, [Chrome()]));
@@ -178,7 +180,7 @@ public sealed class ContextMenuTests : IDisposable
         Assert.False(ContextMenu.IsInstalled(_root));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Remove_KeepsOtherVerbsAndValues()
     {
         using (RegistryKey other = _root.CreateSubKey(@"Software\Classes\exefile\shell\OtherTool\command"))
@@ -195,14 +197,14 @@ public sealed class ContextMenuTests : IDisposable
         Assert.Equal("", Value(@"Software\Classes\lnkfile", "IsShortcut"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Remove_WhenNothingInstalled_DoesNotThrow()
     {
         ContextMenu.Remove(_root);
         Assert.False(ContextMenu.IsInstalled(_root));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Unregister_AlsoRemovesContextMenu()
     {
         Registration.Register(_root, Exe);

@@ -13,14 +13,15 @@ internal static class ChromeProfiles
 {
     public const string LocalStateFileName = "Local State";
 
-    public static string DefaultUserDataDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Google\Chrome\User Data");
+    /// <summary>Dossier "User Data" de Chrome (PlatformPaths) ; null s'il est inconnu sur cet OS.</summary>
+    public static string? DefaultUserDataDirectory => PlatformPaths.ChromiumUserDataDirectory(Browsers.DefaultName);
 
     /// <param name="argument">Rien, un dossier "User Data", ou le fichier "Local State".</param>
-    public static string ResolveLocalStatePath(string? argument)
+    /// <returns>null : aucun argument et dossier de Chrome inconnu sur cet OS.</returns>
+    public static string? ResolveLocalStatePath(string? argument)
     {
         if (string.IsNullOrWhiteSpace(argument))
-            return Path.Combine(DefaultUserDataDirectory, LocalStateFileName);
+            return DefaultUserDataDirectory is string userData ? Path.Combine(userData, LocalStateFileName) : null;
         return Directory.Exists(argument) ? Path.Combine(argument, LocalStateFileName) : argument;
     }
 

@@ -83,6 +83,12 @@ public class ChromeProfilesTests
 
         Assert.Equal(Path.Combine(dir, "Local State"), ChromeProfiles.ResolveLocalStatePath(dir));
         Assert.Equal(SamplePath, ChromeProfiles.ResolveLocalStatePath(SamplePath));
-        Assert.EndsWith(@"Google\Chrome\User Data\Local State", ChromeProfiles.ResolveLocalStatePath(null));
+    }
+
+    [WindowsFact]
+    public void ResolveLocalStatePath_Default_IsChromeUserDataUnderLocalAppData()
+    {
+        string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Google\Chrome\User Data\Local State");
+        Assert.Equal(expected, ChromeProfiles.ResolveLocalStatePath(null));
     }
 }

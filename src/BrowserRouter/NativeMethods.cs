@@ -1,8 +1,10 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 
 namespace BrowserRouter;
 
 /// <summary>P/Invoke Win32 / ntdll. Pas de WMI : trop lent au démarrage.</summary>
+[SupportedOSPlatform("windows")]
 internal static unsafe partial class NativeMethods
 {
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;

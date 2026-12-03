@@ -21,9 +21,20 @@ env:
 
 jobs:
   test:
-    name: Build & tests (Windows)
-    runs-on: windows-latest
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Build & tests (Windows)
+            test: true
+          # Linux : build seulement pour l'instant (code Windows gardé par CA1416) ; les tests arrivent avec 6b.
+          - os: ubuntu-latest
+            name: Build (Linux)
+            test: false
     steps:
       - uses: actions/checkout@v4
 
@@ -39,13 +50,14 @@ jobs:
         run: dotnet build BrowserRouter.sln -c Release --no-restore -warnaserror
 
       - name: Tests
+        if: matrix.test
         run: >-
           dotnet test BrowserRouter.sln -c Release --no-build
           --logger "trx;LogFileName=test-results.trx"
           --results-directory TestResults
 
       - name: Upload test results
-        if: always()
+        if: always() && matrix.test
         uses: actions/upload-artifact@v4
         with:
           name: test-results

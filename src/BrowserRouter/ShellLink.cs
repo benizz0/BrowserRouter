@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.Versioning;
 using System.Text;
 
 namespace BrowserRouter;
@@ -9,6 +10,7 @@ namespace BrowserRouter;
 /// EnvironmentVariableDataBlock (ex. %ProgramFiles%\App\App.exe). Un raccourci sans chemin de fichier
 /// (application du Store, dossier spécial…) n'a pas de cible : null.
 /// </summary>
+[SupportedOSPlatform("windows")]
 internal static class ShellLink
 {
     private const int HeaderSize = 0x4C;

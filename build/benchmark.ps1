@@ -87,7 +87,7 @@ if ($OutFile) {
         '# Démarrage de browserrouter.exe',
         '',
         "Mesuré le $(Get-Date -Format 'yyyy-MM-dd') avec ``build\benchmark.ps1 -Iterations $Iterations -Warmup $Warmup``.",
-        "Machine : $cpu, $([Environment]::OSVersion.VersionString), SDK .NET $sdk, cible net8.0-windows win-x64.",
+        "Machine : $cpu, $([Environment]::OSVersion.VersionString), SDK .NET $sdk, cible net8.0 win-x64.",
         '',
         'Temps mur de `browserrouter --test <url>` : de `Process.Start` à la fin du processus, sortie redirigée.',
         'Même travail qu''un clic (config, chaîne des parents, règles) sans lancer Chrome.',

@@ -12,8 +12,9 @@ internal static class FirefoxProfiles
 {
     public const string FileName = "profiles.ini";
 
-    public static string DefaultProfilesIniPath =>
-        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Mozilla\Firefox", FileName);
+    /// <summary>profiles.ini de Firefox (PlatformPaths) ; null s'il est inconnu sur cet OS.</summary>
+    public static string? DefaultProfilesIniPath =>
+        PlatformPaths.FirefoxDirectory is string directory ? System.IO.Path.Combine(directory, FileName) : null;
 
     /// <summary>
     /// Sections [ProfileN] : Name, Path, Default=1. Sections [Install…] : Default=&lt;path&gt;

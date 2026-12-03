@@ -1,7 +1,9 @@
 <Project>
-  <!-- Réglages communs à tous les projets (routeur, tests, outils de simulation). -->
+  <!-- Réglages communs à tous les projets (routeur, tests, outils de simulation).
+       net8.0 (sans -windows) : le code propre à Windows est marqué [SupportedOSPlatform("windows")] et
+       l'analyseur CA1416 signale tout appel non gardé. BrowserRouter.Shell et SimHelper restent net8.0-windows. -->
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
     <LangVersion>12</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

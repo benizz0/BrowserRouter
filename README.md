@@ -244,14 +244,15 @@ Les temps sont ceux de `browserrouter --test <url>`, soit le travail d'un clic s
 ### Structure
 
 ```
-src/BrowserRouter/        browserrouter.exe (WinExe, net8.0-windows)
+src/BrowserRouter/        browserrouter.exe (WinExe, net8.0 ; code Windows dans *.Windows.cs et classes [SupportedOSPlatform("windows")])
   Program.cs              point d'entrée : commande ou routage
   Commands                --register, --unregister, --list-profiles, --config, --set-app, --add-[modern-]context-menu, --test, --help
   AppRuleEditor           --set-app : modifie une règle dans le texte de config.json (commentaires conservés)
   ContextMenu             --add-context-menu : menu en cascade statique du clic droit (.exe, .lnk)
   ModernContextMenu       --add-modern-context-menu : liste du menu moderne (HKCU), coche, arguments de --set-app
   ShellLink               cible d'un raccourci .lnk (format MS-SHLLINK, sans COM)
-  ConsoleOutput           sortie des commandes (pipe, console parente ou boîte de dialogue)
+  ConsoleOutput           sortie des commandes (pipe, console parente ou boîte de dialogue ; stdout/stderr hors Windows)
+  PlatformPaths           emplacements propres à l'OS : dossier de config, navigateurs (App Paths, Program Files), profils
   Registration            clés HKCU / HKLM, lecture seule du choix par défaut
   ChromeProfiles          lecture de Local State
   ParentProcessResolver   chaîne des parents (NtQueryInformationProcess, repli Toolhelp32)
