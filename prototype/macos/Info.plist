@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Sonde 7a : gestionnaire http / https seulement (comme le .desktop Linux : pas d'association de fichiers).
+  build.sh --html ajoute CFBundleDocumentTypes (public.html) pour tester si c'est nécessaire à la liste
+  « Navigateur web par défaut » des Réglages. Identifiant provisoire local.* : la question 6 de l'issue #18 reste ouverte.
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>local.browserrouter.probe</string>
+  <key>CFBundleName</key>
+  <string>BrowserRouterProbe</string>
+  <key>CFBundleDisplayName</key>
+  <string>BrowserRouter Probe</string>
+  <key>CFBundleExecutable</key>
+  <string>BrowserRouterProbe</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>12.0</string>
+  <!-- Pas d'icône dans le Dock ni de menu : l'app ne fait que relayer des liens. -->
+  <key>LSUIElement</key>
+  <true/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>Web site URL</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>http</string>
+        <string>https</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

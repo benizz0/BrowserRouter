@@ -1,0 +1,48 @@
+name: macOS prototype (7a)
+
+# Prototype de l'étape 7a (issue #15) : sonde Apple Event, hors de BrowserRouter.sln. Ne remplace pas un vrai Mac :
+# pas de vrai clic depuis Slack / Mail, pas de choix du navigateur par défaut (confirmation système).
+on:
+  pull_request:
+    paths:
+      - 'prototype/macos/**'
+      - '.github/workflows/macos-prototype.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-prototype-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  probe:
+    name: Apple Event probe (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build bundle (Native AOT, ad hoc signature)
+        run: prototype/macos/build.sh
+
+      - name: Smoke test (LaunchServices, Apple Events, timings)
+        run: prototype/macos/smoke.sh --results prototype/macos/results
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-prototype
+          path: prototype/macos/results/
+          if-no-files-found: ignore

@@ -11,3 +11,7 @@ simulation/generated/
 simulation/results/
 simulation/installers/*
 !simulation/installers/README.txt
+
+# Prototype macOS (7a) : bundle et résultats générés
+prototype/macos/out/
+prototype/macos/results/

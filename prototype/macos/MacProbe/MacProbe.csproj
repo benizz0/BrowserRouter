@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Sonde macOS de l'étape 7a (issue #15) : prototype, hors de BrowserRouter.sln, jamais fusionné dans main.
+    Exécutable du bundle BrowserRouterProbe.app (prototype/macos/build.sh) : reçoit l'Apple Event GURL,
+    note l'URL, l'expéditeur et les temps dans ~/Library/Logs/BrowserRouterProbe/probe.jsonl.
+    Native AOT (osx-arm64 / osx-x64), sans NuGet : interop Objective-C par objc_msgSend (LibraryImport).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>BrowserRouterProbe</AssemblyName>
+    <RootNamespace>MacProbe</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishAot>true</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+</Project>
