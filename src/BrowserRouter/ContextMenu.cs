@@ -23,8 +23,9 @@ internal sealed record ContextMenuBrowser(BrowserTarget Browser, IReadOnlyList<C
 /// (« Afficher d'autres options » sur Windows 11). Uniquement des clés de registre HKCU : ni COM, ni package,
 /// ni admin. Chaque entrée lance « browserrouter --set-app "%1" … ».
 /// Doc : https://learn.microsoft.com/windows/win32/shell/creating-static-cascading-menus
+/// Les navigateurs, profils et libellés (DiscoverBrowsers, *Label, DisplayName) servent aussi au menu Linux
+/// (FileManagerMenu) : seuls les membres qui touchent au registre sont réservés à Windows.
 /// </summary>
-[SupportedOSPlatform("windows")]
 internal static class ContextMenu
 {
     public const string VerbName = "BrowserRouter";
@@ -90,6 +91,7 @@ internal static class ContextMenu
     /// Arborescence du menu : un sous-menu par navigateur (dernier profil, navigation privée, profils),
     /// puis « Aucune règle ». Les noms impossibles à passer sans risque dans la ligne de commande sont écartés.
     /// </summary>
+    [SupportedOSPlatform("windows")]
     public static List<ContextMenuItem> BuildItems(string exePath, IEnumerable<ContextMenuBrowser> browsers)
     {
         var items = new List<ContextMenuItem>();
@@ -180,6 +182,7 @@ internal static class ContextMenu
 
     /// <summary>Crée ou rafraîchit le menu : l'ancien est supprimé d'abord (profils disparus, exe déplacé).</summary>
     /// <param name="root">Registry.CurrentUser ; une sous-clé de test dans les tests.</param>
+    [SupportedOSPlatform("windows")]
     public static void Install(RegistryKey root, string exePath, IReadOnlyList<ContextMenuItem> items)
     {
         Remove(root);
@@ -197,6 +200,7 @@ internal static class ContextMenu
     /// Écrit les entrées sous Software\Classes\&lt;container&gt;\shell. Clés numérotées (000, 001…) : le shell
     /// les affiche dans l'ordre alphabétique, et un nom de profil ne devient jamais un nom de clé.
     /// </summary>
+    [SupportedOSPlatform("windows")]
     private static void WriteItems(RegistryKey root, string container, IReadOnlyList<ContextMenuItem> items)
     {
         for (int i = 0; i < items.Count; i++)
@@ -228,6 +232,7 @@ internal static class ContextMenu
     /// Supprime seulement ce que Install a créé : le verbe BrowserRouter des .exe / .lnk, la clé du menu,
     /// et les clés exefile\shell, exefile (idem lnkfile) de HKCU si elles sont restées vides.
     /// </summary>
+    [SupportedOSPlatform("windows")]
     public static void Remove(RegistryKey root)
     {
         foreach (string fileClass in FileClasses)
@@ -239,12 +244,14 @@ internal static class ContextMenu
         root.DeleteSubKeyTree($@"Software\Classes\{MenuKey}", throwOnMissingSubKey: false);
     }
 
+    [SupportedOSPlatform("windows")]
     public static bool IsInstalled(RegistryKey root)
     {
         using RegistryKey? verb = root.OpenSubKey(VerbKey(FileClasses[0]));
         return verb is not null;
     }
 
+    [SupportedOSPlatform("windows")]
     private static void DeleteIfEmpty(RegistryKey root, string path)
     {
         bool empty;

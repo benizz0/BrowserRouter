@@ -174,6 +174,11 @@ clean_mimeapps() {
     done
 }
 
+# Menu de clic droit de l'utilisateur (browserrouter --add-context-menu) : Dolphin ou Nautilus.
+has_context_menu() {
+    [ -e "$DATA_HOME/kio/servicemenus/browserrouter.desktop" ] || [ -d "$DATA_HOME/nautilus/scripts/BrowserRouter" ]
+}
+
 do_install() {
     if [ -z "$BINARY" ]; then publish; fi
     [ -f "$BINARY" ] && [ -x "$BINARY" ] || die "binaire introuvable ou non exécutable : $BINARY"
@@ -186,8 +191,11 @@ do_install() {
         # Installation par utilisateur : son .desktop (même nom) masquerait celui de la machine.
         if [ -e "$USER_BIN_DIR/browserrouter" ] || [ -e "$USER_DESKTOP" ]; then
             echo "== Retrait de l'installation par utilisateur"
-            "$INSTALLED" --unregister
+            local had_menu=0
+            if has_context_menu; then had_menu=1; fi
+            "$INSTALLED" --unregister   # retire aussi le menu, qui lançait l'ancien binaire
             rm -f "$USER_BIN_DIR/browserrouter"
+            if [ "$had_menu" = 1 ]; then "$INSTALLED" --add-context-menu; fi
         fi
     else
         "$INSTALLED" --register
@@ -217,6 +225,8 @@ do_uninstall() {
     echo "== Désinstallation : $INSTALLED"
     if [ "$ALL_USERS" = 1 ]; then
         if [ -x "$INSTALLED" ]; then $SUDO "$INSTALLED" --unregister --machine; else $SUDO rm -f "$MACHINE_DESKTOP"; fi
+        # Le menu est dans le compte de l'utilisateur (comme HKCU) : retiré sans sudo.
+        if [ -z "${SUDO_USER:-}" ] && [ -x "$INSTALLED" ] && has_context_menu; then "$INSTALLED" --remove-context-menu; fi
     else
         if [ -x "$INSTALLED" ]; then "$INSTALLED" --unregister; else rm -f "$USER_DESKTOP"; fi
     fi

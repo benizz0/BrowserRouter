@@ -19,12 +19,12 @@ Postman.exe ──ShellExecute──▶ browserrouter "https://…" ──▶ ch
 - **Aucune trace** : rien n'est écrit sur disque à chaque clic, rien n'est envoyé sur le réseau.
 - **Rapide** : exe natif de 3 Mo (Native AOT), environ 30 ms par clic.
 - **Commandes** pour l'installer et le régler : `--register`, `--list-profiles`, `--config`, `--test` (simulation d'une décision), `--set-app` (règle d'une application, sans perdre les commentaires de `config.json`).
-- **Menu contextuel** : clic droit sur un `.exe` ou un raccourci, puis BrowserRouter, navigateur et profil. La règle de l'application est écrite dans `config.json` (`--add-context-menu`).
+- **Menu contextuel** : clic droit sur un `.exe` ou un raccourci, puis BrowserRouter, navigateur et profil. La règle de l'application est écrite dans `config.json` (`--add-context-menu`). Sous Linux : Dolphin et Nautilus, sur un exécutable ou un lanceur `.desktop`.
 - **Menu contextuel moderne (Windows 11)** : entrée BrowserRouter au premier niveau du menu, avec la cible actuelle de l'application cochée (`install.ps1 -AllUsers -ModernContextMenu`).
 - **Un clic n'est jamais perdu** : si le navigateur demandé est inconnu ou ne démarre pas, BrowserRouter se replie sur la cible par défaut, puis sur Chrome sans profil.
 - **Linux** : même configuration et mêmes règles ; installation par `build/install.sh` (fichier `.desktop`, navigateur par défaut après confirmation).
 
-Windows 10/11 x64, Linux x64 / arm64 ([détails](#linux) ; menus contextuels Windows seulement). macOS : à venir.
+Windows 10/11 x64, Linux x64 / arm64 ([détails](#linux) ; menu moderne avec coche : Windows 11 seulement). macOS : à venir.
 
 ## Démarrage rapide
 
@@ -74,7 +74,7 @@ build/install.sh --all-users     # machine : /usr/local/bin (sudo)
 2. **Navigateur par défaut :** `install.sh` propose ensuite de choisir BrowserRouter, pour `http` et `https` seulement : `xdg-mime default browserrouter.desktop x-scheme-handler/http x-scheme-handler/https`. Après coup, `xdg-settings get default-web-browser` renvoie `browserrouter.desktop`. `xdg-settings set default-web-browser` n'est pas utilisé : il associerait aussi `text/html`, et les fichiers `.html` passeraient par le routeur. Les paramètres du bureau (GNOME, KDE : applications par défaut, navigateur web) font la même chose.
 3. **Profils, règles, vérification :** comme sous Windows, `browserrouter --list-profiles firefox`, `--config`, `--test "<url>"`.
 
-**Désinstallation :** `build/install.sh --uninstall` (`--all-users --uninstall` pour l'installation machine). Si BrowserRouter est le navigateur par défaut, le script propose un autre navigateur installé et retire `browserrouter.desktop` de `~/.config/mimeapps.list`. Le binaire et le `.desktop` sont supprimés ; la configuration (`~/.config/BrowserRouter`) est conservée.
+**Désinstallation :** `build/install.sh --uninstall` (`--all-users --uninstall` pour l'installation machine). Si BrowserRouter est le navigateur par défaut, le script propose un autre navigateur installé et retire `browserrouter.desktop` de `~/.config/mimeapps.list`. Le binaire, le `.desktop` et le menu contextuel sont supprimés ; la configuration (`~/.config/BrowserRouter`) est conservée.
 
 **Sans installer :** `publish/aot-linux-x64/browserrouter --test "https://example.com"` (après `dotnet publish src/BrowserRouter/BrowserRouter.csproj -c Release -r linux-x64 -p:PublishAot=true -o publish/aot-linux-x64`).
 
@@ -84,7 +84,15 @@ build/install.sh --all-users     # machine : /usr/local/bin (sudo)
 - **Navigateurs :** `path` déclaré, puis `PATH` (`google-chrome`, `google-chrome-stable` ; `microsoft-edge`, `microsoft-edge-stable` ; `brave-browser`, `brave` ; `firefox`), puis `/opt/google/chrome/chrome`, `/opt/microsoft/msedge/msedge`, `/opt/brave.com/brave/brave`, `/usr/bin/firefox`, `/snap/bin/firefox`, puis les lanceurs Flatpak (`/var/lib/flatpak/exports/bin/<id>`, `~/.local/share/flatpak/exports/bin/<id>`). Seul un fichier exécutable compte (un lien cassé est ignoré). Le navigateur est lancé directement (jamais `xdg-open <url>`, qui reviendrait au routeur), sans attendre sa fin. Mêmes arguments que sous Windows.
 - **Profils (`--list-profiles`) :** `~/.config/google-chrome`, `~/.config/microsoft-edge`, `~/.config/BraveSoftware/Brave-Browser` (Flatpak : `~/.var/app/<id>/config/…`) ; Firefox : `~/.mozilla/firefox`, sinon `~/.config/mozilla/firefox`, Snap (`~/snap/firefox/common/.mozilla/firefox`) ou Flatpak.
 - **Enregistrement (`--register`) :** écrit `~/.local/share/applications/browserrouter.desktop` (`$XDG_DATA_HOME/applications`) ; `--register --machine` (root) : `/usr/local/share/applications/browserrouter.desktop`. Le fichier déclare seulement `x-scheme-handler/http` et `https` (`Exec=<chemin absolu>/browserrouter %u`), sans `DBusActivatable` : le routeur doit rester un enfant de l'appelant. `update-desktop-database` est lancé s'il est installé. `--register` ne change jamais le navigateur par défaut : il affiche la commande pour le faire. `--unregister [--machine]` supprime seulement ce fichier et indique comment choisir un autre navigateur s'il le faut.
-- **Commandes :** `--test`, `--list-profiles`, `--set-app` (chemin d'un fichier exécutable ; un lien vers un binaire est remplacé par sa cible, dont le nom est celui du processus), `--register` et `--help` écrivent sur stdout / stderr. `--config` ouvre le fichier avec `xdg-open config.json` (un fichier, pas une URL). Les menus contextuels répondent « Windows seulement pour l'instant ».
+- **Commandes :** `--test`, `--list-profiles`, `--set-app`, `--register` et `--help` écrivent sur stdout / stderr. `--config` ouvre le fichier avec `xdg-open config.json` (un fichier, pas une URL). Le menu moderne (`--add-modern-context-menu`) répond « Windows seulement ».
+- **`--set-app` :** accepte un fichier exécutable (un lien vers un binaire est remplacé par sa cible, dont le nom est celui du processus) ou un lanceur `.desktop`. Pour un `.desktop`, le programme est le premier mot de sa clé `Exec` (après un éventuel `env VAR=valeur`), cherché dans `PATH` s'il est donné sans chemin ; la règle retient son nom. Un lanceur Flatpak (`flatpak run …`, `X-Flatpak`) ou Snap (`/snap/bin/…`) est refusé : l'appelant de ces applications est perdu ([limites](#limites-connues)), une règle `process` ne s'appliquerait jamais. Un lanceur qui passe par `sh -c` est refusé aussi (`sh` est ignoré dans la chaîne des parents).
+- **Menu contextuel (`--add-context-menu`) :** écrit le menu de chaque gestionnaire de fichiers trouvé dans `PATH`, mêmes entrées que sous Windows. Pas de menu commun aux bureaux Linux : un format par gestionnaire.
+  - **Dolphin (KDE) :** `~/.local/share/kio/servicemenus/browserrouter.desktop` (exécutable, exigé par KDE), sur les exécutables, scripts et `.desktop`. Un seul sous-menu BrowserRouter, entrées « Chrome : Profile 2 (Travail) », séparées par navigateur (pas de sous-menu imbriqué).
+  - **Nautilus (GNOME) :** scripts dans `~/.local/share/nautilus/scripts/BrowserRouter/<Navigateur>/<entrée>`, sous **Scripts > BrowserRouter** du clic droit, sur tout fichier. Ordre alphabétique (imposé par Nautilus).
+  - Pas de coche de la cible actuelle (il faudrait une extension `nautilus-python` ou un plugin KDE). Nemo et Thunar ne sont pas pris en charge : Thunar range ses actions dans `~/.config/Thunar/uca.xml`, un fichier de l'utilisateur que BrowserRouter ne réécrit pas.
+  - Chaque fichier porte une ligne de commentaire `# browserrouter --add-context-menu` : `--remove-context-menu`, `--unregister` et `install.sh --uninstall` suppriment seulement les fichiers qui la portent, puis les dossiers du menu restés vides. Un nom de profil avec un caractère de contrôle n'est pas proposé ; `%` est doublé dans `Exec`, et chaque argument d'un script est entre apostrophes.
+  - Le menu est figé à sa création : après l'ajout d'un profil ou d'un navigateur, ou un déplacement de l'exécutable, relancer `--add-context-menu`. `install.sh --all-users` le recrée s'il remplace une installation par utilisateur.
+  - Un refus de `--set-app` (lanceur Flatpak…) s'affiche sur stderr, invisible depuis le menu : vérifier avec `browserrouter --set-app "<fichier>" <navigateur>` dans un terminal.
 
 ## Configuration
 
@@ -161,9 +169,9 @@ Une règle et `default` ont les mêmes champs de cible, **tous facultatifs** :
 | `--unregister [--machine]` | supprime uniquement ces clés, dans la même ruche (Linux : ce fichier) |
 | `--list-profiles [<navigateur>\|<chemin>]` | profils d'un navigateur : `chrome`, `edge` ou `brave` (dossier, nom affiché, email, lus dans `Local State`), ou `firefox` (nom et dossier, lus dans `profiles.ini`). Sans argument : le navigateur de `default`. Accepte aussi un dossier `User Data`, un fichier `Local State` ou un fichier `profiles.ini` |
 | `--config` | ouvre `config.json` avec l'application associée aux `.json` (« Ouvrir avec » sinon ; Linux : `xdg-open`). Crée le modèle commenté s'il manque et indique si le JSON est valide |
-| `--set-app "<exe\|lnk>" <navigateur> [--profile <p>] [--incognito]` | crée ou modifie la règle de cette application : la première règle `process` qui lui correspond **sans** `urlContains` est mise à jour sur place, sinon `{ "process": "App.exe", ... }` est ajoutée à la fin de `rules`. Accepte un `.exe` ou un raccourci `.lnk` vers un `.exe` (Linux : un fichier exécutable). Seul le texte de la règle change : commentaires, mise en forme et autres règles sont conservés, et l'écriture est atomique. Rien n'est affiché en cas de succès |
+| `--set-app "<exe\|lnk>" <navigateur> [--profile <p>] [--incognito]` | crée ou modifie la règle de cette application : la première règle `process` qui lui correspond **sans** `urlContains` est mise à jour sur place, sinon `{ "process": "App.exe", ... }` est ajoutée à la fin de `rules`. Accepte un `.exe` ou un raccourci `.lnk` vers un `.exe` (Linux : un fichier exécutable ou un lanceur `.desktop`, [voir Linux](#linux)). Seul le texte de la règle change : commentaires, mise en forme et autres règles sont conservés, et l'écriture est atomique. Rien n'est affiché en cas de succès |
 | `--set-app "<exe\|lnk>" --none` | supprime cette règle. Les règles `process` + `urlContains` ne sont jamais touchées |
-| `--add-context-menu` | crée ou rafraîchit le menu « BrowserRouter » du clic droit sur les `.exe` et `.lnk` (HKCU, sans admin). Voir [Menu contextuel](#menu-contextuel) |
+| `--add-context-menu` | crée ou rafraîchit le menu « BrowserRouter » du clic droit sur les `.exe` et `.lnk` (HKCU, sans admin). Voir [Menu contextuel](#menu-contextuel). Linux : Dolphin et Nautilus ([voir Linux](#linux)) |
 | `--remove-context-menu` | supprime ce menu. `--unregister` le supprime aussi |
 | `--add-modern-context-menu` | crée ou rafraîchit la liste du menu moderne de Windows 11 (HKCU). Voir [Menu contextuel moderne](#menu-contextuel-moderne-windows-11) |
 | `--remove-modern-context-menu` | supprime cette liste : le menu n'apparaît plus. `--unregister` la supprime aussi |
@@ -247,11 +255,11 @@ dotnet test BrowserRouter.sln
 build\publish.ps1                                   # Native AOT -> publish\aot\browserrouter.exe
 simulation\New-Sandbox.ps1 -Template Basic -Build -Launch   # tests de bout en bout (Windows Sandbox)
 simulation\New-Sandbox.ps1 -Template Modern -Build -Launch  # menu contextuel moderne (package + DLL)
-simulation/linux/e2e.sh                                     # Linux : install.sh, xdg-open, désinstallation (bash)
+simulation/linux/e2e.sh                                     # Linux : install.sh, xdg-open, menu contextuel, désinstallation (bash)
 ```
 
 - **Tests :** unitaires xUnit, plus des tests d'intégration Win32 (chaîne des parents, registre dans une clé de test isolée) et Linux (`/proc`, droits d'exécution). `[WindowsFact]` / `[LinuxFact]` ignorent un test sur les autres OS.
-- **Simulation :** Windows Sandbox jetable, sans toucher à la machine hôte. Le scénario `Basic` (hors ligne, faux Chrome) vérifie le routage de bout en bout, l'injection de flags et l'absence de fichier écrit. Le scénario `Chrome` installe un vrai Chrome pour des tests manuels. Le scénario `Modern` installe le menu contextuel moderne et vérifie la coche et `--set-app` dans le menu construit par le shell. Sous Linux, `simulation/linux/e2e.sh` joue l'équivalent de `Basic` dans un compte jetable : `install.sh`, clics par `xdg-open` et `gio` vers de faux navigateurs, désinstallation. Détails : [simulation/README.md](simulation/README.md).
+- **Simulation :** Windows Sandbox jetable, sans toucher à la machine hôte. Le scénario `Basic` (hors ligne, faux Chrome) vérifie le routage de bout en bout, l'injection de flags et l'absence de fichier écrit. Le scénario `Chrome` installe un vrai Chrome pour des tests manuels. Le scénario `Modern` installe le menu contextuel moderne et vérifie la coche et `--set-app` dans le menu construit par le shell. Sous Linux, `simulation/linux/e2e.sh` joue l'équivalent de `Basic` dans un compte jetable : `install.sh`, clics par `xdg-open` et `gio` vers de faux navigateurs, menu contextuel (fichiers Dolphin et Nautilus, script lancé sur un `.desktop`), désinstallation. Détails : [simulation/README.md](simulation/README.md).
 - **Intégration continue :** [GitHub Actions](.github/workflows/ci.yml), sur Windows et Linux (Ubuntu), à chaque push sur `main` et pour chaque PR vers `main`. Build Release sans aucun avertissement accepté (`-warnaserror`), tests unitaires et d'intégration, résultats `.trx` en artefact, et test de bout en bout Linux (`e2e.sh`, par utilisateur puis `--all-users`). La CI est réservée aux tests : la publication se fait en local avec `build\publish.ps1` ou `build/install.sh`.
 - **Guide pour agents de code :** [AGENTS.md](AGENTS.md) (contraintes et invariants de sécurité).
 
@@ -283,7 +291,8 @@ src/BrowserRouter/        browserrouter.exe (WinExe, net8.0 ; code Windows dans 
   ConsoleOutput           sortie des commandes (pipe, console parente ou boîte de dialogue ; stdout/stderr hors Windows)
   PlatformPaths           emplacements propres à l'OS : dossier de config, navigateurs (App Paths, Program Files ; PATH, /opt, Flatpak), profils
   Registration            clés HKCU / HKLM, lecture seule du choix par défaut
-  DesktopEntry            Linux : browserrouter.desktop de --register (contenu, ligne Exec, écriture, suppression)
+  DesktopEntry            Linux : browserrouter.desktop de --register (contenu, ligne Exec, écriture, suppression) ; Exec d'un lanceur pour --set-app
+  FileManagerMenu         Linux : --add-context-menu, service menu Dolphin et scripts Nautilus
   ChromeProfiles          lecture de Local State
   ParentProcessResolver   chaîne des parents (NtQueryInformationProcess, repli Toolhelp32 ; Linux : /proc)
   RuleEngine              appelant (ignoredParents) + choix du profil

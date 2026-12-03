@@ -68,6 +68,177 @@ internal static class DesktopEntry
     }
 
     /// <summary>
+    /// Programme qu'un lanceur .desktop d'application démarre (--set-app sur un .desktop) : premier mot de la clé
+    /// Exec du groupe [Desktop Entry], après un éventuel « env VAR=valeur… ». Chemin ou nom tel qu'écrit.
+    /// </summary>
+    /// <exception cref="InvalidDataException">
+    /// Pas de clé Exec ; application Flatpak ou Snap (ses liens passent par xdg-desktop-portal ou snapd : l'appelant
+    /// est perdu, une règle "process" ne correspondrait jamais) ; lanceur intermédiaire (sh -c…, ignoré dans la
+    /// chaîne des parents).
+    /// </exception>
+    public static string ExecProgram(string content)
+    {
+        Dictionary<string, string> entry = ReadGroup(content, "Desktop Entry");
+        if (!entry.TryGetValue("Exec", out string? exec) || SplitExec(UnescapeString(exec)) is not { Count: > 0 } words)
+            throw new InvalidDataException("Ce fichier .desktop n'a pas de clé Exec (pas un lanceur d'application).");
+
+        int i = RuleEngine.ImageName(words[0]) == "env" ? SkipEnvPrefix(words, exec) : 0;
+        if (i >= words.Count)
+            throw new InvalidDataException($"Programme introuvable dans « Exec={exec} ».");
+
+        string program = words[i];
+        string name = RuleEngine.ImageName(program);
+        if (entry.ContainsKey("X-Flatpak") || name == "flatpak")
+            throw new InvalidDataException(SandboxedMessage("Flatpak", "xdg-desktop-portal"));
+        if (entry.ContainsKey("X-SnapInstanceName") || name == "snap" || program.StartsWith("/snap/", StringComparison.Ordinal))
+            throw new InvalidDataException(SandboxedMessage("Snap", "snapd"));
+        if (RouterConfig.LinuxIgnoredParents.Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                $"Ce lanceur passe par « {name} », ignoré dans la chaîne des parents : une règle ne correspondrait jamais. " +
+                "Choisir l'exécutable de l'application.");
+        }
+        return program;
+    }
+
+    /// <summary>
+    /// Index du programme après « env [options] [VAR=valeur…] ». Les options qui prennent un opérande séparé
+    /// (-u NOM, -C DOSSIER, --unset NOM, --chdir DOSSIER, y compris en grappe : -iu NOM) le consomment ;
+    /// la forme collée (-uNOM, --unset=NOM) non. « -- » ou une affectation VAR=valeur termine les options.
+    /// </summary>
+    /// <exception cref="InvalidDataException">-S / --split-string : la commande est dans une chaîne à redécouper.</exception>
+    private static int SkipEnvPrefix(List<string> words, string exec)
+    {
+        int i = 1;
+        bool options = true;
+        for (; i < words.Count; i++)
+        {
+            string word = words[i];
+            if (options && word is "--" or "-")
+            {
+                options = word == "-"; // « - » (= -i) est une option ; « -- » termine les options
+            }
+            else if (options && word.StartsWith("--", StringComparison.Ordinal))
+            {
+                if (word.StartsWith("--split-string", StringComparison.Ordinal))
+                    throw new InvalidDataException($"« env --split-string » non pris en charge : choisir l'exécutable de l'application (Exec={exec}).");
+                if (word is "--unset" or "--chdir")
+                    i++; // opérande séparé
+            }
+            else if (options && word.Length > 1 && word[0] == '-')
+            {
+                for (int k = 1; k < word.Length; k++)
+                {
+                    if (word[k] == 'S')
+                        throw new InvalidDataException($"« env -S » non pris en charge : choisir l'exécutable de l'application (Exec={exec}).");
+                    if (word[k] is 'u' or 'C')
+                    {
+                        if (k == word.Length - 1)
+                            i++; // -u NOM : le nom est le mot suivant ; -uNOM : collé, rien à sauter
+                        break;
+                    }
+                }
+            }
+            else if (word.Contains('='))
+            {
+                options = false; // env s'arrête aux options au premier mot qui n'en est pas une
+            }
+            else
+            {
+                break;
+            }
+        }
+        return i;
+    }
+
+    private static string SandboxedMessage(string kind, string relay) =>
+        $"Application {kind} : ses liens passent par {relay}, l'appelant est perdu et une règle \"process\" ne " +
+        "s'appliquerait jamais. Aucune règle écrite ; utiliser une règle \"urlContains\" (browserrouter --config).";
+
+    /// <summary>Clés d'un groupe (« [Desktop Entry] »), sans les clés localisées (Name[fr]…) ; la première l'emporte.</summary>
+    internal static Dictionary<string, string> ReadGroup(string content, string group)
+    {
+        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+        bool inGroup = false;
+        foreach (string raw in content.ReplaceLineEndings("\n").Split('\n'))
+        {
+            string line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#'))
+                continue;
+            if (line.StartsWith('[') && line.EndsWith(']'))
+            {
+                inGroup = line[1..^1] == group;
+                continue;
+            }
+            int equals = line.IndexOf('=');
+            if (!inGroup || equals <= 0)
+                continue;
+            string key = line[..equals].Trim();
+            if (!key.Contains('['))
+                keys.TryAdd(key, line[(equals + 1)..].Trim());
+        }
+        return keys;
+    }
+
+    /// <summary>Échappements des valeurs de type string : \s \n \t \r \\.</summary>
+    internal static string UnescapeString(string value)
+    {
+        var text = new StringBuilder(value.Length);
+        for (int i = 0; i < value.Length; i++)
+        {
+            if (value[i] != '\\' || i + 1 == value.Length)
+            {
+                text.Append(value[i]);
+                continue;
+            }
+            text.Append(value[++i] switch { 's' => ' ', 'n' => '\n', 't' => '\t', 'r' => '\r', char other => other });
+        }
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// Mots de la clé Exec (déjà déséchappée) : séparés par des espaces ; entre guillemets, \ échappe " ` $ \.
+    /// L'inverse de <see cref="QuoteExecArgument"/>. Les codes de champ (%f, %u…) restent des mots.
+    /// </summary>
+    internal static List<string> SplitExec(string exec)
+    {
+        var words = new List<string>();
+        var word = new StringBuilder();
+        bool inWord = false, quoted = false;
+        for (int i = 0; i < exec.Length; i++)
+        {
+            char c = exec[i];
+            if (quoted)
+            {
+                if (c == '"')
+                    quoted = false;
+                else if (c == '\\' && i + 1 < exec.Length && exec[i + 1] is '"' or '`' or '$' or '\\')
+                    word.Append(exec[++i]);
+                else
+                    word.Append(c);
+            }
+            else if (c is ' ' or '\t')
+            {
+                if (inWord)
+                    words.Add(word.ToString());
+                word.Clear();
+                inWord = false;
+            }
+            else
+            {
+                inWord = true;
+                if (c == '"')
+                    quoted = true;
+                else
+                    word.Append(c);
+            }
+        }
+        if (inWord)
+            words.Add(word.ToString());
+        return words.Select(w => w.Replace("%%", "%")).ToList();
+    }
+
+    /// <summary>
     /// Écrit browserrouter.desktop dans <paramref name="directory"/> (créé si besoin) : fichier temporaire puis
     /// renommage, jamais un fichier à moitié écrit. Droits 0644.
     /// </summary>

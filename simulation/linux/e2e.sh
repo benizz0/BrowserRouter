@@ -9,8 +9,12 @@
 #      -> browserrouter -> faux google-chrome / microsoft-edge / firefox (SimHelper qui note ses arguments).
 #      Vérifie navigateur, profil, navigation privée, URL en dernier et inchangée, et qu'aucun fichier autre que
 #      config.json n'apparaît dans ~/.config/BrowserRouter.
-#   3. build/install.sh --uninstall --yes : plus de binaire, de .desktop ni de browserrouter.desktop dans
-#      mimeapps.list ; un autre navigateur redevient celui par défaut ; config.json conservé.
+#   3. Menu contextuel (étape 6d) : faux dolphin / nautilus dans PATH, --add-context-menu ; service menu Dolphin
+#      et scripts Nautilus écrits, exécutables ; un script Nautilus lancé sur un lanceur .desktop (comme un clic)
+#      écrit la règle, un clic de cette application l'applique ; l'action « Aucune règle » de Dolphin la retire ;
+#      --remove-context-menu ne laisse que les fichiers de l'utilisateur.
+#   4. build/install.sh --uninstall --yes : plus de binaire, de .desktop ni de browserrouter.desktop dans
+#      mimeapps.list, plus de menu contextuel ; un autre navigateur redevient celui par défaut ; config.json conservé.
 #
 # Prérequis : SDK .NET 8, clang et zlib1g-dev (Native AOT), xdg-utils, jq ; gio (libglib2.0-bin) pour les cas
 # "gio" (sinon ignorés), desktop-file-utils facultatif. Pas de serveur X : xdg-open veut seulement $DISPLAY.
@@ -245,11 +249,75 @@ while IFS= read -r case_json; do
     result "$name" "$mode ${exe:-} profile=$PROFILE_SEEN"
 done < <(jq -c '.cases[]' "$SCENARIO")
 
-# --- 3. Désinstallation ---
+# --- 3. Menu contextuel des gestionnaires de fichiers ---
+SERVICE_MENU=$XDG_DATA_HOME/kio/servicemenus/browserrouter.desktop
+SCRIPTS=$XDG_DATA_HOME/nautilus/scripts
+for manager in dolphin nautilus; do printf '#!/bin/sh\nexit 0\n' > "$FAKEBIN/$manager"; chmod +x "$FAKEBIN/$manager"; done
+mkdir -p "$XDG_CONFIG_HOME/google-chrome" "$SCRIPTS" "$WORK/apps"
+echo '{"profile":{"info_cache":{"Profile 2":{"name":"Travail"}}}}' > "$XDG_CONFIG_HOME/google-chrome/Local State"
+printf '#!/bin/sh\necho mine\n' > "$SCRIPTS/my-script"; chmod +x "$SCRIPTS/my-script"
+cp "$OUT/simhelper/SimHelper" "$CALLERS/Insomnia"
+cat > "$WORK/apps/insomnia.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Insomnia
+Exec=env ELECTRON_OZONE=1 $CALLERS/Insomnia %U
+EOF
+
+"$ROUTER" --add-context-menu > "$RESULTS/context-menu.txt" 2>&1 || fail "--add-context-menu failed (see context-menu.txt)"
+PROFILE_SCRIPT="$SCRIPTS/BrowserRouter/Chrome/Profile 2 (Travail)"
+if [ -f "$SERVICE_MENU" ]; then
+    [ -x "$SERVICE_MENU" ] || fail "service menu not executable"
+    grep -qxF "X-KDE-Submenu=BrowserRouter" "$SERVICE_MENU" || fail "X-KDE-Submenu missing"
+    grep -qxF "Exec=$ROUTER --set-app %f chrome --profile \"Profile 2\"" "$SERVICE_MENU" || fail "Dolphin Exec line for Profile 2 missing"
+else
+    fail "$SERVICE_MENU missing"
+fi
+[ -x "$PROFILE_SCRIPT" ] || fail "Nautilus script missing: $PROFILE_SCRIPT"
+[ -x "$SCRIPTS/BrowserRouter/Aucune règle (cible par défaut)" ] || fail "Nautilus 'no rule' script missing"
+result context-menu-add "$(find "$SCRIPTS/BrowserRouter" -type f | wc -l) Nautilus script(s) + Dolphin service menu"
+
+# Clic dans Nautilus : le script reçoit le fichier sélectionné, relatif au dossier courant.
+(cd "$WORK/apps" && "$PROFILE_SCRIPT" insomnia.desktop) > "$RESULTS/context-menu-set-app.txt" 2>&1 || fail "Nautilus script failed"
+rule=$(jq -c '.rules[] | select(.process == "Insomnia")' "$DATA_DIR/config.json" 2>/dev/null || true)
+[ "$rule" = '{"process":"Insomnia","browser":"chrome","profile":"Profile 2"}' ] || fail "rule written: '$rule'"
+before=$(line_count)
+"$CALLERS/Insomnia" call --xdg-open "https://example.com/insomnia" > "$RESULTS/context-menu-click.txt" 2>&1 || true
+entry=""
+for _ in $(seq 50); do
+    if [ "$(line_count)" -gt "$before" ]; then entry=$(tail -n 1 "$FAKECHROME_LOG"); break; fi
+    sleep 0.2
+done
+if [ -z "$entry" ]; then
+    fail "fake browser was not started"
+else
+    mapfile -t browser_args < <(jq -r '.args[]' <<< "$entry")
+    check_browser_args "$(jq -r '.exe | split("/") | last' <<< "$entry")" "https://example.com/insomnia" google-chrome "Profile 2" 0 "${browser_args[@]}"
+fi
+check_privacy
+result context-menu-nautilus-desktop-launcher "rule=$rule"
+
+# Action « Aucune règle » de Dolphin : sa ligne Exec, %f remplacé par le fichier (chemins sans caractère réservé).
+exec_line=$(awk '/^Name=Aucune règle/ { found = 1 } found && /^Exec=/ { sub(/^Exec=/, ""); print; exit }' "$SERVICE_MENU" 2>/dev/null || true)
+read -ra words <<< "$exec_line"
+for i in "${!words[@]}"; do [ "${words[i]}" = %f ] && words[i]=$WORK/apps/insomnia.desktop; done
+if [ ${#words[@]} -gt 0 ]; then "${words[@]}" || fail "Dolphin action failed: $exec_line"; else fail "Dolphin 'no rule' action missing"; fi
+[ -z "$(jq -c '.rules[] | select(.process == "Insomnia")' "$DATA_DIR/config.json" 2>/dev/null)" ] || fail "rule not removed by --none"
+result context-menu-dolphin-no-rule "$exec_line"
+
+"$ROUTER" --remove-context-menu > "$RESULTS/context-menu-remove.txt" 2>&1 || fail "--remove-context-menu failed"
+[ ! -e "$SERVICE_MENU" ] || fail "$SERVICE_MENU still present"
+[ ! -e "$SCRIPTS/BrowserRouter" ] || fail "$SCRIPTS/BrowserRouter still present"
+[ -x "$SCRIPTS/my-script" ] || fail "user script removed"
+result context-menu-remove "user script kept"
+"$ROUTER" --add-context-menu > /dev/null 2>&1 || fail "--add-context-menu (before uninstall) failed"
+
+# --- 4. Désinstallation ---
 "$ROOT/build/install.sh" --uninstall --yes "${INSTALL_FLAGS[@]}" > "$RESULTS/uninstall.txt" 2>&1 \
     || fail "install.sh --uninstall failed (see uninstall.txt)"
 [ ! -e "$ROUTER" ] || fail "$ROUTER still present"
 [ ! -e "$DESKTOP_FILE" ] || fail "$DESKTOP_FILE still present"
+[ ! -e "$SERVICE_MENU" ] && [ ! -e "$SCRIPTS/BrowserRouter" ] || fail "context menu still present after uninstall"
 left=$(grep -rlF browserrouter.desktop "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" 2>/dev/null || true)
 [ -z "$left" ] || fail "browserrouter.desktop still mentioned in: $left"
 DEFAULT=$(xdg-settings get default-web-browser 2>/dev/null || true)
