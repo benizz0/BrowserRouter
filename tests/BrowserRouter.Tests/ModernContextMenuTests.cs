@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Xml.Linq;
 using Microsoft.Win32;
 
@@ -7,6 +8,7 @@ namespace BrowserRouter.Tests;
 /// Registre : HKCU\Software\BrowserRouterTests\&lt;guid&gt; (jamais les vraies clés). Fichiers : dossier temporaire.
 /// Nettoyés après chaque test.
 /// </summary>
+[SupportedOSPlatform("windows")]
 public sealed class ModernContextMenuTests : IDisposable
 {
     private const string Exe = @"C:\Program Files\BrowserRouter\browserrouter.exe";
@@ -39,7 +41,7 @@ public sealed class ModernContextMenuTests : IDisposable
 
     private static RouterConfig Config(string json) => ConfigLoader.Parse(json);
 
-    [Fact]
+    [WindowsFact]
     public void BuildEntries_FlatListPerBrowser_SeparatorBetweenBrowsers_NoRuleLast()
     {
         List<ModernMenuEntry> entries = SampleEntries();
@@ -57,14 +59,14 @@ public sealed class ModernContextMenuTests : IDisposable
         Assert.All(entries, e => Assert.Null(e.Icon)); // exe absent : pas d'icône
     }
 
-    [Fact]
+    [WindowsFact]
     public void BuildEntries_NoBrowser_OnlyNoRuleWithoutSeparator()
     {
         ModernMenuEntry entry = Assert.Single(ModernContextMenu.BuildEntries([]));
         Assert.Equal(new ModernMenuEntry(ContextMenu.NoRuleLabel, null), entry);
     }
 
-    [Fact]
+    [WindowsFact]
     public void BuildEntries_ControlCharactersInLabel_AreReplaced()
     {
         List<ModernMenuEntry> entries = ModernContextMenu.BuildEntries([Chrome(new ContextMenuProfile("A\nB", "Profile 9"))]);
@@ -72,7 +74,7 @@ public sealed class ModernContextMenuTests : IDisposable
         Assert.Equal("Profile 9", entries[2].Profile);
     }
 
-    [Fact]
+    [WindowsFact]
     public void InstallThenRead_RoundTripsEveryEntry()
     {
         List<ModernMenuEntry> entries = SampleEntries();
@@ -86,7 +88,7 @@ public sealed class ModernContextMenuTests : IDisposable
         Assert.True(ModernContextMenu.IsInstalled(_root));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Install_ReplacesPreviousList()
     {
         ModernContextMenu.Install(_root, Exe, SampleEntries());
@@ -97,7 +99,7 @@ public sealed class ModernContextMenuTests : IDisposable
         Assert.Single(read);
     }
 
-    [Fact]
+    [WindowsFact]
     public void Remove_DeletesListAndEmptyParent_KeepsOtherValues()
     {
         ModernContextMenu.Install(_root, Exe, SampleEntries());
@@ -114,7 +116,7 @@ public sealed class ModernContextMenuTests : IDisposable
         Assert.Equal("x", parent?.GetValue("Autre"));
     }
 
-    [Theory]
+    [WindowsTheory]
     [InlineData(@"C:\Apps\Postman.exe", true)]
     [InlineData(@"C:\Users\Public\Desktop\Postman.LNK", true)]
     [InlineData(@"C:\Apps\notes.txt", false)]
@@ -123,7 +125,7 @@ public sealed class ModernContextMenuTests : IDisposable
     public void IsApplicationFile_OnlyExeAndLnk(string? path, bool expected) =>
         Assert.Equal(expected, ModernContextMenu.IsApplicationFile(path));
 
-    [Fact]
+    [WindowsFact]
     public void CurrentTarget_ManagedRule_IgnoresUrlRulesAndUsesDefaultBrowser()
     {
         RouterConfig config = Config("""
@@ -144,7 +146,7 @@ public sealed class ModernContextMenuTests : IDisposable
         Assert.Equal(("edge", "Profile 2", false), (target.Browser, target.Profile, target.Incognito));
     }
 
-    [Fact]
+    [WindowsFact]
     public void CurrentTarget_FullPathRule_AndNoRule()
     {
         RouterConfig config = Config("""{ "rules": [ { "process": "C:\\Apps\\Code.exe", "incognito": true } ] }""");
@@ -156,7 +158,7 @@ public sealed class ModernContextMenuTests : IDisposable
         Assert.Null(ModernContextMenu.CurrentTarget(config, @"D:\Other\Code.exe"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void CheckedIndex_MatchesBrowserProfileAndPrivateMode()
     {
         List<ModernMenuEntry> entries = SampleEntries();
@@ -170,7 +172,7 @@ public sealed class ModernContextMenuTests : IDisposable
         Assert.Equal(-1, ModernContextMenu.CheckedIndex(entries, new RouteTarget { Browser = "chrome", Profile = "Default", Incognito = true }));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Load_ReadsConfigForClickedExe()
     {
         string app = Path.Combine(_directory, "Postman.exe");
@@ -186,7 +188,7 @@ public sealed class ModernContextMenuTests : IDisposable
         Assert.Equal("Edge · InPrivate", state.Entries[state.CheckedIndex].Label);
     }
 
-    [Fact]
+    [WindowsFact]
     public void Load_NoConfig_ChecksNoRule_UnreadableConfig_ChecksNothing()
     {
         string app = Path.Combine(_directory, "Postman.exe");
@@ -204,7 +206,7 @@ public sealed class ModernContextMenuTests : IDisposable
         Assert.Equal(-1, ModernContextMenu.Load(_root, _directory, Path.Combine(_directory, "Absent.exe"))?.CheckedIndex);
     }
 
-    [Fact]
+    [WindowsFact]
     public void Load_NotInstalledOrNotAnApplication_ReturnsNull()
     {
         string app = Path.Combine(_directory, "Postman.exe");
@@ -216,7 +218,7 @@ public sealed class ModernContextMenuTests : IDisposable
         Assert.Null(ModernContextMenu.Load(_root, _directory, null));
     }
 
-    [Fact]
+    [WindowsFact]
     public void SetAppArguments_ParsedBackBySetApp()
     {
         const string app = @"C:\Apps\My App\Postman.exe";
@@ -234,7 +236,7 @@ public sealed class ModernContextMenuTests : IDisposable
         }
     }
 
-    [Fact]
+    [WindowsFact]
     public void AppxManifest_DeclaresClsidAndPackageName()
     {
         string path = Path.Combine(AppContext.BaseDirectory, "AppxManifest.xml");
@@ -253,7 +255,7 @@ public sealed class ModernContextMenuTests : IDisposable
     }
 
     /// <summary>install.ps1 recrée ou retire les menus de l'utilisateur d'après ces clés : mêmes noms que le code.</summary>
-    [Fact]
+    [WindowsFact]
     public void InstallScript_UsesMenuKeysAndPackageName()
     {
         string script = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "install.ps1"));

@@ -1,8 +1,10 @@
+using System.Runtime.Versioning;
 using Microsoft.Win32;
 
 namespace BrowserRouter.Tests;
 
 /// <summary>Écrit sous HKCU\Software\BrowserRouterTests\&lt;guid&gt; (jamais dans les vraies clés), nettoyé après chaque test.</summary>
+[SupportedOSPlatform("windows")]
 public sealed class RegistrationTests : IDisposable
 {
     private const string Exe = @"C:\Tools\BrowserRouter\browserrouter.exe";
@@ -23,7 +25,7 @@ public sealed class RegistrationTests : IDisposable
         return k?.GetValue(name);
     }
 
-    [Fact]
+    [WindowsFact]
     public void Register_WritesProgIdWithQuotedCommandAndIcon()
     {
         Registration.Register(_root, Exe);
@@ -32,7 +34,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.Equal("", Value(@"Software\Classes\BrowserRouterURL", "URL Protocol"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Register_IconReferences_AreUnquoted()
     {
         // Comme ChromeHTML / Firefox : "chemin,index" sans guillemets, même avec des espaces.
@@ -46,7 +48,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.Equal(expected, Value(@"Software\Clients\StartMenuInternet\BrowserRouter\Capabilities", "ApplicationIcon"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Register_OnlyHttpAndHttps_NoFileAssociations()
     {
         Registration.Register(_root, Exe);
@@ -56,7 +58,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.Null(_root.OpenSubKey(@"Software\Classes\.html"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Unregister_CleansLegacyHtmlKeys_KeepsOtherOpenWithEntries()
     {
         // Clés laissées par une version précédente qui déclarait .htm/.html.
@@ -76,7 +78,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.Contains("FirefoxHTML", remaining.GetValueNames());
     }
 
-    [Fact]
+    [WindowsFact]
     public void IsRegistered_ReflectsRegisterAndUnregister()
     {
         Assert.False(Registration.IsRegistered(_root));
@@ -86,7 +88,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.False(Registration.IsRegistered(_root));
     }
 
-    [Fact]
+    [WindowsFact]
     public void CurrentDefaultProgId_PrefersUserChoiceLatest()
     {
         const string baseKey = @"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https";
@@ -102,7 +104,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.True(Registration.IsDefaultBrowser(_root));
     }
 
-    [Theory]
+    [WindowsTheory]
     [InlineData(false, "ms-settings:defaultapps?registeredAppUser=BrowserRouter")]
     [InlineData(true, "ms-settings:defaultapps?registeredAppMachine=BrowserRouter")]
     public void DefaultAppsSettingsUri_DependsOnScope(bool machine, string expected)
@@ -110,7 +112,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.Equal(expected, Registration.DefaultAppsSettingsUri(machine));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Register_WritesProgIdApplicationSubkey()
     {
         Registration.Register(_root, Exe);
@@ -121,7 +123,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.Equal("BrowserRouter", Value(app, "ApplicationCompany"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Register_WritesCapabilitiesAndUrlAssociations()
     {
         Registration.Register(_root, Exe);
@@ -135,7 +137,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.Equal(caps, Value(@"Software\RegisteredApplications", "BrowserRouter"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Register_IsIdempotent_AndUpdatesPath()
     {
         Registration.Register(_root, Exe);
@@ -144,7 +146,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.Equal("\"D:\\New\\browserrouter.exe\" \"%1\"", Value(@"Software\Classes\BrowserRouterURL\shell\open\command"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Unregister_RemovesOnlyOwnKeysAndValues()
     {
         using (RegistryKey other = _root.CreateSubKey(@"Software\RegisteredApplications"))
@@ -161,13 +163,13 @@ public sealed class RegistrationTests : IDisposable
         Assert.NotNull(_root.OpenSubKey(@"Software\Classes\ChromeHTML"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void Unregister_WhenNothingRegistered_DoesNotThrow()
     {
         Registration.Unregister(_root);
     }
 
-    [Fact]
+    [WindowsFact]
     public void IsDefaultBrowser_ReadsUserChoice()
     {
         Assert.False(Registration.IsDefaultBrowser(_root));

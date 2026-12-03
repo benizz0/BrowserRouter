@@ -7,6 +7,9 @@
     WinExe : pas de fenêtre console qui clignote quand le routeur le lance.
   -->
   <PropertyGroup>
+    <!-- Windows seulement (Directory.Build.props cible net8.0) ; EnableWindowsTargeting : compile aussi en CI Linux. -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <OutputType>WinExe</OutputType>
     <AssemblyName>SimHelper</AssemblyName>
     <RootNamespace>SimHelper</RootNamespace>

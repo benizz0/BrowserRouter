@@ -1,11 +1,13 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 
 namespace BrowserRouter.Tests;
 
 /// <summary>Tests d'intégration Win32 : s'exécutent sur le vrai processus de test.</summary>
+[SupportedOSPlatform("windows")]
 public class ParentProcessResolverTests
 {
-    [Fact]
+    [WindowsFact]
     public void Describe_CurrentProcess_ReturnsImagePath()
     {
         ProcessInfo self = ParentProcessResolver.Describe(Environment.ProcessId);
@@ -14,7 +16,7 @@ public class ParentProcessResolverTests
         Assert.Equal(Path.GetFileName(Environment.ProcessPath), self.Name, ignoreCase: true);
     }
 
-    [Fact]
+    [WindowsFact]
     public void GetParent_CurrentProcess_FindsLiveParent()
     {
         ProcessInfo? parent = ParentProcessResolver.GetParent(Environment.ProcessId);
@@ -26,7 +28,7 @@ public class ParentProcessResolverTests
         Assert.False(process.HasExited);
     }
 
-    [Fact]
+    [WindowsFact]
     public void GetChain_ChildProcess_StartsWithCurrentProcess_AndRespectsDepth()
     {
         using var child = StartIdleChild();
@@ -45,7 +47,7 @@ public class ParentProcessResolverTests
         }
     }
 
-    [Fact]
+    [WindowsFact]
     public void GetChain_ZeroDepth_IsEmpty()
     {
         Assert.Empty(ParentProcessResolver.GetChain(Environment.ProcessId, maxDepth: 0));
@@ -58,7 +60,7 @@ public class ParentProcessResolverTests
             CreateNoWindow = true,
         })!;
 
-    [Fact]
+    [WindowsFact]
     public void GetParent_ChildProcess_IsCurrentProcess()
     {
         using var child = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul")

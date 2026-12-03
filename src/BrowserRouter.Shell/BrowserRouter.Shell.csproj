@@ -3,6 +3,9 @@
   <PropertyGroup>
     <!-- DLL COM chargée par explorer.exe (menu contextuel moderne de Windows 11), publiée en Native AOT
          (build\publish.ps1 -ModernContextMenu) : DLL native sans runtime .NET à charger dans l'Explorateur. -->
+    <!-- Windows seulement (Directory.Build.props cible net8.0) ; EnableWindowsTargeting : compile aussi en CI Linux. -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <OutputType>Library</OutputType>
     <AssemblyName>BrowserRouter.Shell</AssemblyName>
     <RootNamespace>BrowserRouter.Shell</RootNamespace>

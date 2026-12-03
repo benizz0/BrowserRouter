@@ -77,8 +77,8 @@ internal static class ConfigLoader
 {
     public const string FileName = "config.json";
 
-    public static string DefaultDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BrowserRouter");
+    /// <summary>%APPDATA%\BrowserRouter sous Windows (PlatformPaths.ConfigDirectory).</summary>
+    public static string DefaultDirectory => PlatformPaths.ConfigDirectory;
 
     public static RouterConfig Parse(string json)
     {

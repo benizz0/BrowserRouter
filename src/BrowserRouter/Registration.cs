@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using Microsoft.Win32;
 
 namespace BrowserRouter;
@@ -11,6 +12,7 @@ namespace BrowserRouter;
 /// Dans les deux cas, le choix du navigateur par défaut reste manuel et par utilisateur : UserChoice est
 /// protégé par un hash, on ne l'écrit jamais, on se contente de le lire pour informer.
 /// </summary>
+[SupportedOSPlatform("windows")]
 internal static class Registration
 {
     public const string AppName = "BrowserRouter";

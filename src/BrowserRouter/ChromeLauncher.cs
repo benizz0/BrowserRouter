@@ -4,25 +4,19 @@ namespace BrowserRouter;
 
 internal static class ChromeLauncher
 {
-    private const string ChromeRelativePath = @"Google\Chrome\Application\chrome.exe";
-
+    /// <summary>Chemin configuré s'il existe, sinon emplacements d'installation usuels de Chrome (PlatformPaths).</summary>
     public static string ResolveChromePath(string? configured)
     {
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured))
             return configured;
 
-        string[] candidates =
-        [
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), ChromeRelativePath),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), ChromeRelativePath),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ChromeRelativePath),
-        ];
+        string[] candidates = PlatformPaths.BrowserInstallCandidates(Browsers.DefaultName);
         foreach (string candidate in candidates)
         {
             if (File.Exists(candidate))
                 return candidate;
         }
-        return string.IsNullOrWhiteSpace(configured) ? candidates[0] : configured;
+        return string.IsNullOrWhiteSpace(configured) ? candidates.FirstOrDefault() ?? "" : configured;
     }
 
     /// <summary>

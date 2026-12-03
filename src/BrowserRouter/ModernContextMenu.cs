@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Microsoft.Win32;
 
 namespace BrowserRouter;
@@ -26,6 +27,7 @@ internal sealed record ModernMenuState(string Exe, IReadOnlyList<ModernMenuEntry
 /// Un seul niveau de sous-menu est possible (IExplorerCommand::EnumSubCommands) : liste à plat
 /// « Navigateur · profil », séparateur entre navigateurs.
 /// </summary>
+[SupportedOSPlatform("windows")]
 internal static class ModernContextMenu
 {
     public const string Key = @"Software\BrowserRouter\ContextMenu";

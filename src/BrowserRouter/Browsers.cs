@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Microsoft.Win32;
 
 namespace BrowserRouter;
 
@@ -24,15 +23,18 @@ internal static class Browsers
 {
     public const string DefaultName = "chrome";
 
-    private sealed record BuiltIn(BrowserType Type, string ExeName, string RelativePath, string? UserDataRelativePath);
+    private sealed record BuiltIn(BrowserType Type);
 
-    /// <summary>Navigateurs connus sans déclaration dans la config.</summary>
+    /// <summary>
+    /// Navigateurs connus sans déclaration dans la config. Leurs emplacements (exe, profils) sont propres à l'OS :
+    /// PlatformPaths.
+    /// </summary>
     private static readonly Dictionary<string, BuiltIn> BuiltIns = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["chrome"] = new(BrowserType.Chrome, "chrome.exe", @"Google\Chrome\Application\chrome.exe", @"Google\Chrome\User Data"),
-        ["edge"] = new(BrowserType.Edge, "msedge.exe", @"Microsoft\Edge\Application\msedge.exe", @"Microsoft\Edge\User Data"),
-        ["brave"] = new(BrowserType.Chrome, "brave.exe", @"BraveSoftware\Brave-Browser\Application\brave.exe", @"BraveSoftware\Brave-Browser\User Data"),
-        ["firefox"] = new(BrowserType.Firefox, "firefox.exe", @"Mozilla Firefox\firefox.exe", null),
+        ["chrome"] = new(BrowserType.Chrome),
+        ["edge"] = new(BrowserType.Edge),
+        ["brave"] = new(BrowserType.Chrome),
+        ["firefox"] = new(BrowserType.Firefox),
     };
 
     public static IEnumerable<string> BuiltInNames => BuiltIns.Keys;
@@ -62,7 +64,7 @@ internal static class Browsers
         string? configured = declared?.Path;
         if (string.IsNullOrWhiteSpace(configured) && string.Equals(name, DefaultName, StringComparison.OrdinalIgnoreCase))
             configured = config.ChromePath; // ancien format
-        return new BrowserTarget(name, type, ResolvePath(configured, builtIn, fileExists));
+        return new BrowserTarget(name, type, ResolvePath(configured, builtIn is null ? null : name, fileExists));
     }
 
     /// <summary>
@@ -146,51 +148,28 @@ internal static class Browsers
     }
 
     /// <summary>Dossier "User Data" d'un navigateur Chromium connu (pour --list-profiles), sinon null.</summary>
-    public static string? ChromiumUserDataDirectory(string name) =>
-        BuiltIns.TryGetValue(name, out BuiltIn? builtIn) && builtIn.UserDataRelativePath is not null
-            ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), builtIn.UserDataRelativePath)
-            : null;
+    public static string? ChromiumUserDataDirectory(string name) => PlatformPaths.ChromiumUserDataDirectory(name);
 
-    /// <summary>Chemin configuré s'il existe, sinon App Paths (registre), sinon emplacements d'installation usuels.</summary>
-    private static string ResolvePath(string? configured, BuiltIn? builtIn, Func<string, bool> fileExists)
+    /// <summary>
+    /// Chemin configuré s'il existe, sinon chemins déclarés au système, sinon emplacements d'installation usuels
+    /// (PlatformPaths ; Windows : App Paths, Program Files, %LOCALAPPDATA%).
+    /// </summary>
+    /// <param name="builtInName">Nom du navigateur intégré ; null pour un navigateur seulement déclaré.</param>
+    private static string ResolvePath(string? configured, string? builtInName, Func<string, bool> fileExists)
     {
         if (!string.IsNullOrWhiteSpace(configured) && fileExists(configured))
             return configured;
-        if (builtIn is null)
+        if (builtInName is null)
             return string.IsNullOrWhiteSpace(configured) ? "" : configured;
 
-        foreach (RegistryKey hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
-        {
-            string? appPath = ReadAppPath(hive, builtIn.ExeName);
-            if (appPath is not null && fileExists(appPath))
-                return appPath;
-        }
-
-        string[] candidates =
-        [
-            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), builtIn.RelativePath),
-            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), builtIn.RelativePath),
-            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), builtIn.RelativePath),
-        ];
-        foreach (string candidate in candidates)
+        foreach (string candidate in PlatformPaths.BrowserCandidates(builtInName))
         {
             if (fileExists(candidate))
                 return candidate;
         }
-        return string.IsNullOrWhiteSpace(configured) ? candidates[0] : configured;
-    }
-
-    private static string? ReadAppPath(RegistryKey hive, string exeName)
-    {
-        try
-        {
-            using RegistryKey? key = hive.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\App Paths\{exeName}");
-            return (key?.GetValue("") as string)?.Trim().Trim('"');
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
-        {
-            return null;
-        }
+        return string.IsNullOrWhiteSpace(configured)
+            ? PlatformPaths.BrowserInstallCandidates(builtInName).FirstOrDefault() ?? ""
+            : configured;
     }
 
     private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
