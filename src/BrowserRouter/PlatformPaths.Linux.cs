@@ -25,10 +25,11 @@ internal static partial class PlatformPaths
         _ => null,
     };
 
-    /// <summary>Ce dont dépendent les emplacements Linux : dossier personnel, $XDG_CONFIG_HOME, PATH.</summary>
+    /// <summary>Ce dont dépendent les emplacements Linux : dossier personnel, $XDG_CONFIG_HOME, PATH, $XDG_DATA_HOME.</summary>
     /// <param name="ConfigHome">$XDG_CONFIG_HOME, ou ~/.config s'il est absent.</param>
     /// <param name="SearchPath">Valeur de PATH.</param>
-    internal sealed record LinuxEnvironment(string Home, string ConfigHome, string? SearchPath)
+    /// <param name="DataHome">$XDG_DATA_HOME s'il est absolu ; null : ~/.local/share.</param>
+    internal sealed record LinuxEnvironment(string Home, string ConfigHome, string? SearchPath, string? DataHome = null)
     {
         /// <summary>
         /// Environnement du processus. ApplicationData vaut $XDG_CONFIG_HOME (s'il est absolu), sinon ~/.config :
@@ -37,7 +38,14 @@ internal static partial class PlatformPaths
         public static LinuxEnvironment Current => new(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify),
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify),
-            Environment.GetEnvironmentVariable("PATH"));
+            Environment.GetEnvironmentVariable("PATH"),
+            AbsoluteOrNull(Environment.GetEnvironmentVariable("XDG_DATA_HOME")));
+
+        /// <summary>Dossier des données de l'utilisateur : $XDG_DATA_HOME, sinon ~/.local/share.</summary>
+        public string DataDirectory => DataHome ?? Join(Home, ".local/share");
+
+        /// <summary>Spécification XDG : une valeur relative est invalide et doit être ignorée.</summary>
+        internal static string? AbsoluteOrNull(string? path) => path is not null && path.StartsWith('/') ? path : null;
     }
 
     /// <summary>
@@ -112,6 +120,11 @@ internal static partial class PlatformPaths
             .Where(directory => directory.StartsWith('/'))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
+
+    /// <summary>Première commande exécutable de ce nom dans PATH (dossiers absolus seulement) ; null si absente.</summary>
+    [SupportedOSPlatform("linux")]
+    internal static string? FindLinuxCommand(string command, LinuxEnvironment environment) =>
+        SearchDirectories(environment.SearchPath).Select(directory => Join(directory, command)).FirstOrDefault(IsLinuxExecutable);
 
     /// <summary>Fichier existant (lien suivi) avec au moins un droit d'exécution ; false si illisible.</summary>
     [SupportedOSPlatform("linux")]

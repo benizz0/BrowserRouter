@@ -4,6 +4,9 @@
 //   SimHelper.exe call --exec  <browserrouter.exe> <url>  lance le routeur en enfant direct (sans association Windows)
 //   SimHelper.exe call --cmd   <browserrouter.exe> <url>  passe par cmd.exe /c (parent intermédiaire, étape 2)
 //   SimHelper.exe call --shell <url>               ShellExecute(url) -> navigateur par défaut (étape 3, --register)
+//   Linux (simulation/linux) :
+//   SimHelper call --sh <browserrouter> <url>    passe par /bin/sh -c (parent intermédiaire)
+//   SimHelper call --xdg-open <url>              xdg-open <url> -> .desktop par défaut (--register, étape 6c)
 //   Le processus reste vivant pendant que le routeur lit son parent.
 //
 // Mode "faux Chrome" (tout autre appel, exe renommé chrome.exe) :
@@ -36,6 +39,22 @@ static int Call(string mode, string[] rest)
                 CreateNoWindow = true,
             };
             return WaitFor(Process.Start(startInfo));
+        }
+        case "--sh" when rest.Length == 2:
+        {
+            // "; exit $?" : sh ne remplace pas son processus par le routeur (exec implicite de la dernière commande).
+            var startInfo = new ProcessStartInfo("/bin/sh") { UseShellExecute = false };
+            foreach (string arg in new[] { "-c", "\"$0\" \"$1\"; exit $?", rest[0], rest[1] })
+                startInfo.ArgumentList.Add(arg);
+            return WaitFor(Process.Start(startInfo));
+        }
+        case "--xdg-open" when rest.Length == 1:
+        {
+            var startInfo = new ProcessStartInfo("xdg-open") { UseShellExecute = false };
+            startInfo.ArgumentList.Add(rest[0]);
+            int exitCode = WaitFor(Process.Start(startInfo));
+            Thread.Sleep(2000); // gio rend la main avant la fin du routeur : rester vivant pendant la résolution
+            return exitCode;
         }
         case "--shell" when rest.Length == 1:
             Process.Start(new ProcessStartInfo(rest[0]) { UseShellExecute = true })?.Dispose();
