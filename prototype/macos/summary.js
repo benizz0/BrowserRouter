@@ -12,7 +12,7 @@ function caseOf(url) {
   return m ? m[1] : '?';
 }
 
-function delay(from, to) {
+function elapsed(from, to) {
   return typeof from === 'number' && typeof to === 'number' && from > 0 && to > 0 ? Math.round(to - from) + ' ms' : '—';
 }
 
@@ -54,11 +54,11 @@ function run(argv) {
       e.urls.length,
       chain,
       from,
-      cold ? delay(t0, launch.execUnixMs) : 'résident',
-      cold ? delay(launch.execUnixMs, launch.mainUnixMs) : '—',
-      cold ? delay(launch.mainUnixMs, e.eventUnixMs) : '—',
-      delay(t0, e.eventUnixMs),
-      delay(t0, fwd),
+      cold ? elapsed(t0, launch.execUnixMs) : 'résident',
+      cold ? elapsed(launch.execUnixMs, launch.mainUnixMs) : '—',
+      cold ? elapsed(launch.mainUnixMs, e.eventUnixMs) : '—',
+      elapsed(t0, e.eventUnixMs),
+      elapsed(t0, fwd),
     ].join(' | ') + ' |');
   });
 
