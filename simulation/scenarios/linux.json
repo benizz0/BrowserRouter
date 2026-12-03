@@ -1,0 +1,153 @@
+{
+  "description": "Linux (étape 6c) : équivalent du scénario Basic. install.sh dans un HOME jetable, puis clics par xdg-open (générique et gio), sh -c ou lancement direct. {{FAKEBIN}} est remplacé par simulation/linux/e2e.sh ; ignoredParents absent = liste Linux par défaut (xdg-open, gio, sh…).",
+  "config": {
+    "browsers": {
+      "chrome": { "path": "{{FAKEBIN}}/google-chrome" },
+      "edge": { "path": "{{FAKEBIN}}/microsoft-edge" },
+      "firefox": { "path": "{{FAKEBIN}}/firefox" }
+    },
+    "default": { "browser": "chrome", "profile": "Default" },
+    "rules": [
+      { "process": "Postman", "urlContains": "/admin", "profile": "Profile 5" },
+      { "process": "Postman", "profile": "Profile 2" },
+      { "process": "code", "urlContains": "/private", "profile": "Profile 3", "incognito": true },
+      { "process": "code", "profile": "Profile 3" },
+      { "urlContains": "login.microsoftonline.com", "profile": "Profile 4" },
+      { "urlContains": "incognito.example", "incognito": true },
+      { "urlContains": "edge.example", "browser": "edge", "profile": "Profile 7", "incognito": true },
+      { "urlContains": "firefox.example/private", "browser": "firefox", "profile": "work", "incognito": true },
+      { "urlContains": "firefox.example", "browser": "firefox" },
+      { "urlContains": "unknown-browser.example", "browser": "netscape", "profile": "Ignored" }
+    ]
+  },
+  "callers": ["Postman", "code", "Unknown"],
+  "cases": [
+    {
+      "name": "xdg-open-postman-oauth-callback",
+      "caller": "Postman",
+      "mode": "xdg-open",
+      "url": "https://example.com/oauth/callback?code=SECRET123&state=xyz",
+      "expectProfile": "Profile 2"
+    },
+    {
+      "name": "xdg-open-code",
+      "caller": "code",
+      "mode": "xdg-open",
+      "url": "https://github.com/login/device",
+      "expectProfile": "Profile 3"
+    },
+    {
+      "name": "xdg-open-unknown-caller-default-profile",
+      "caller": "Unknown",
+      "mode": "xdg-open",
+      "url": "https://example.org/",
+      "expectProfile": "Default"
+    },
+    {
+      "name": "xdg-open-process-and-url-contains",
+      "caller": "Postman",
+      "mode": "xdg-open",
+      "url": "https://example.com/admin/users",
+      "expectProfile": "Profile 5"
+    },
+    {
+      "name": "xdg-open-incognito-in-profile",
+      "caller": "code",
+      "mode": "xdg-open",
+      "url": "https://example.com/private/area",
+      "expectProfile": "Profile 3",
+      "expectIncognito": true
+    },
+    {
+      "name": "xdg-open-edge-inprivate",
+      "caller": "Unknown",
+      "mode": "xdg-open",
+      "url": "https://edge.example/app",
+      "expectBrowser": "microsoft-edge",
+      "expectProfile": "Profile 7",
+      "expectIncognito": true
+    },
+    {
+      "name": "xdg-open-firefox-private-in-profile",
+      "caller": "Unknown",
+      "mode": "xdg-open",
+      "url": "https://firefox.example/private/page?a=1&b=2",
+      "expectBrowser": "firefox",
+      "expectProfile": "work",
+      "expectIncognito": true
+    },
+    {
+      "name": "gio-open-postman",
+      "caller": "Postman",
+      "mode": "gio",
+      "url": "https://example.com/via-gio?a=1&b=2",
+      "expectProfile": "Profile 2",
+      "skip": "gio (GNOME) lance le .desktop par double fork (GLib) : browserrouter est rattaché à systemd --user / init, l'appelant est perdu ; seules urlContains et la cible par défaut s'appliquent"
+    },
+    {
+      "name": "gio-open-process-rule-falls-back-to-default",
+      "caller": "Postman",
+      "mode": "gio",
+      "url": "https://example.com/gio-detached",
+      "expectProfile": "Default"
+    },
+    {
+      "name": "gio-open-url-contains",
+      "caller": "Unknown",
+      "mode": "gio",
+      "url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=X",
+      "expectProfile": "Profile 4"
+    },
+    {
+      "name": "sh-intermediate-postman",
+      "caller": "Postman",
+      "mode": "sh",
+      "url": "https://example.com/via-sh?a=1&b=2",
+      "expectProfile": "Profile 2"
+    },
+    {
+      "name": "exec-non-http-no-profile",
+      "caller": "Postman",
+      "mode": "exec",
+      "url": "mailto:someone@example.com",
+      "expectProfile": null
+    },
+    {
+      "name": "exec-flag-injection-stays-an-url",
+      "caller": "Postman",
+      "mode": "exec",
+      "url": "--disable-web-security",
+      "expectProfile": null
+    },
+    {
+      "name": "exec-incognito-without-profile",
+      "caller": "Unknown",
+      "mode": "exec",
+      "url": "https://incognito.example/page",
+      "expectProfile": null,
+      "expectIncognito": true
+    },
+    {
+      "name": "exec-firefox-no-profile",
+      "caller": "Unknown",
+      "mode": "exec",
+      "url": "https://firefox.example/page",
+      "expectBrowser": "firefox",
+      "expectProfile": null
+    },
+    {
+      "name": "exec-unknown-browser-falls-back-to-default",
+      "caller": "Unknown",
+      "mode": "exec",
+      "url": "https://unknown-browser.example/",
+      "expectBrowser": "google-chrome",
+      "expectProfile": "Default"
+    },
+    {
+      "name": "dryrun-test-command",
+      "mode": "dryrun",
+      "url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=X",
+      "expectProfile": "Profile 4"
+    }
+  ]
+}

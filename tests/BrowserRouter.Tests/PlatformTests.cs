@@ -55,8 +55,8 @@ public class PlatformTests
     }
 
     [Theory]
-    [InlineData("--register", true)]
-    [InlineData("--unregister", true)]
+    [InlineData("--register", false)]
+    [InlineData("--unregister", false)]
     [InlineData("--add-context-menu", true)]
     [InlineData("--remove-context-menu", true)]
     [InlineData("--add-modern-context-menu", true)]
@@ -83,7 +83,7 @@ public class PlatformTests
     [NonWindowsFact]
     public void NonWindows_WindowsOnlyCommands_AnswerWithoutThrowing()
     {
-        foreach (string name in new[] { "--register", "--unregister", "--add-context-menu", "--remove-context-menu",
+        foreach (string name in new[] { "--add-context-menu", "--remove-context-menu",
                      "--add-modern-context-menu", "--remove-modern-context-menu" })
         {
             string[] args = [name, "--machine"];
@@ -93,9 +93,20 @@ public class PlatformTests
         }
     }
 
+    [Fact]
+    public void NotSupported_NamesThePlatforms()
+    {
+        Assert.Contains("seulement sous Windows et Linux", Commands.NotSupported("--register", "Windows et Linux").Text);
+    }
+
     [UnsupportedOsFact]
     public void UnsupportedOs_NoCaller_NoBrowserLocation()
     {
+        string[] register = ["--register"];
+        CommandResult result = Commands.Run(Command.Register, register);
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("Windows et Linux", result.Text);
+
         Assert.Null(ParentProcessResolver.GetParent(Environment.ProcessId));
         Assert.Empty(ParentProcessResolver.GetChain(Environment.ProcessId));
         Assert.Empty(PlatformPaths.BrowserCandidates("chrome"));

@@ -1,6 +1,6 @@
 # Simulation — Windows Sandbox
 
-Environnement jetable pour tester BrowserRouter sans toucher au poste : pas de config modifiée sur l'hôte, pas de navigateur par défaut changé.
+Environnement jetable pour tester BrowserRouter sans toucher au poste : pas de config modifiée sur l'hôte, pas de navigateur par défaut changé. Linux : [test de bout en bout](#linux--test-de-bout-en-bout) en bash, dans un compte jetable.
 
 ## Prérequis
 
@@ -86,6 +86,7 @@ Un seul petit exe (`tools\SimHelper`), copié sous plusieurs noms dans `C:\SimLo
 - **appelant** (`Postman.exe`, `code.exe`, `Unknown.exe`) : joue l'app qui ouvre un lien.
   - `call --exec <browserrouter.exe> <url>` : lance le routeur en enfant direct.
   - `call --cmd <browserrouter.exe> <url>` : via `cmd.exe /c` (parent intermédiaire, étape 2).
+  - `call --sh <browserrouter> <url>` et `call --xdg-open <url>` : Linux seulement (voir [Linux](#linux--test-de-bout-en-bout)).
   - `call --shell <url>` : `ShellExecute`, passe par le navigateur par défaut. Template `Chrome` uniquement : `setup.ps1` y lance `browserrouter --register --machine` (l'utilisateur de la sandbox est administrateur ; HKLM est nécessaire pour apparaître dans Paramètres sur Windows 11 24H2+) et ouvre les paramètres, il reste à choisir BrowserRouter pour HTTP/HTTPS à la main.
 - **faux navigateurs** (`chrome.exe`, `msedge.exe`, `firefox.exe`) : écrivent leurs arguments en JSON dans `%FAKECHROME_LOG%`. Le scénario `Basic` déclare Edge et Firefox dans `browsers` avec ces chemins.
 
@@ -135,3 +136,34 @@ En mode `dryrun`, on vérifie à la place que la sortie de `--test` (lue par un 
 - Le hash `UserChoice` empêche de définir le navigateur par défaut par script : le mode `shell` demande un choix manuel dans `ms-settings:defaultapps` à chaque nouvelle sandbox.
 - Les scripts exécutés dans la sandbox (`scripts\*.ps1`) tournent sous Windows PowerShell 5.1 : les garder en ASCII.
 - Les applications client dépendent des sites des éditeurs : un changement de nom de fichier ou d'arguments silencieux casse l'entrée concernée (signalée `FAILED`), pas le reste du setup.
+
+## Linux : test de bout en bout
+
+`linux/e2e.sh` (bash) est l'équivalent du scénario `Basic`, sans sandbox : tout se passe dans un compte jetable sous `/tmp` (`HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_DATA_DIRS`, `PATH` isolés), le vrai compte n'est pas touché. La CI le lance sur `ubuntu-latest` (job `End-to-end (Linux)`), par utilisateur puis `--all-users`.
+
+```bash
+sudo apt install clang zlib1g-dev xdg-utils libglib2.0-bin desktop-file-utils jq   # Debian / Ubuntu
+simulation/linux/e2e.sh                 # publie (Native AOT + SimHelper linux-x64) puis joue scenarios/linux.json
+simulation/linux/e2e.sh --skip-build    # rejoue avec les binaires de simulation/out/linux
+simulation/linux/e2e.sh --all-users     # install.sh --all-users : écrit dans /usr/local (sudo), conteneur ou VM jetable seulement
+```
+
+Dans un conteneur, depuis la racine du dépôt :
+
+```bash
+docker run --rm -v "$PWD:/src" -w /src mcr.microsoft.com/dotnet/sdk:8.0 bash -c \
+  'apt-get update && apt-get install -y clang zlib1g-dev xdg-utils libglib2.0-bin desktop-file-utils jq && simulation/linux/e2e.sh --all-users'
+```
+
+1. **Installation :** `build/install.sh --binary … --yes`. Vérifie le binaire, la ligne `Exec` et `MimeType` de `browserrouter.desktop`, `xdg-settings get default-web-browser` = `browserrouter.desktop`, les entrées `x-scheme-handler/http(s)` de `mimeapps.list`, et que `text/html` n'est pas associé.
+2. **Cas** de `scenarios/linux.json` (même format que `basic.json`, `{{FAKEBIN}}` remplacé par le dossier des faux navigateurs) : `SimHelper` renommé `Postman`, `code`, `Unknown` joue l'appelant ; `google-chrome`, `microsoft-edge`, `firefox` sont des copies de `SimHelper` qui notent leurs arguments. Modes :
+   - `xdg-open` : `call --xdg-open <url>`, xdg-open générique (pas de bureau détecté) qui lance la ligne `Exec` du `.desktop` par défaut ;
+   - `gio` : idem avec `XDG_CURRENT_DESKTOP=GNOME`, donc `xdg-open` → `gio open` ;
+   - `sh` : `call --sh <browserrouter> <url>`, via `/bin/sh -c` ; `exec` : enfant direct ; `dryrun` : `browserrouter --test`.
+   
+   Mêmes vérifications que sous Windows, et aucun fichier autre que `config.json` dans `~/.config/BrowserRouter`.
+3. **Désinstallation :** `build/install.sh --uninstall --yes`. Plus de binaire ni de `.desktop`, plus aucune mention de `browserrouter.desktop` dans la configuration XDG ; le faux navigateur `fakefox.desktop` redevient celui par défaut ; `config.json` est conservé.
+
+Résultats dans `results/linux-<horodatage>/` : `report.txt`, `install.txt`, `uninstall.txt`, `fakebrowser.jsonl`, sortie de chaque cas. En cas d'échec (ou avec `--keep`), le compte jetable est conservé et son chemin affiché.
+
+Pas de serveur X : `xdg-open` veut seulement une variable `DISPLAY` (`:99` par défaut), rien ne s'y connecte. Les cas `gio` sont ignorés si `gio` (`libglib2.0-bin`) manque. KDE (`kde-open`) n'est pas simulé.

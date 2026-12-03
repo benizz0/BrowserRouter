@@ -32,7 +32,9 @@ internal static class Commands
           browserrouter "<url>"                      route l'URL (appelé par le système)
           browserrouter --register [--machine]       enregistre BrowserRouter comme navigateur
                                                   (HKCU ; --machine : HKLM, admin, requis pour
-                                                  apparaître dans Paramètres sur Windows 11 24H2+)
+                                                  apparaître dans Paramètres sur Windows 11 24H2+ ;
+                                                  Linux : ~/.local/share/applications/browserrouter.desktop,
+                                                  --machine : /usr/local/share/applications, root)
           browserrouter --unregister [--machine]     supprime cet enregistrement
           browserrouter --list-profiles [<navigateur>|<chemin>]
                                                   profils d'un navigateur (chrome, edge, brave, firefox ;
@@ -91,6 +93,7 @@ internal static class Commands
             }
             return command switch
             {
+                Command.Register or Command.Unregister => RunRegistration(command, args),
                 Command.ListProfiles => ListProfiles(args.Length > 1 ? args[1] : null),
                 Command.Test when args.Length == 2 => Test(args[1]),
                 Command.Config => OpenConfig(),
@@ -101,6 +104,12 @@ internal static class Commands
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
         {
+            if (!OperatingSystem.IsWindows())
+            {
+                return new CommandResult(1,
+                    $"Accès refusé : {ex.Message}{Environment.NewLine}--machine écrit dans {DesktopEntry.MachineDirectory} " +
+                    "(root) : sudo browserrouter --register --machine, ou build/install.sh --all-users.");
+            }
             return new CommandResult(1,
                 "Droits administrateur requis pour --machine (clés HKLM). Lancer la commande depuis un terminal " +
                 "administrateur, ou utiliser build\\install.ps1 -AllUsers qui demande l'élévation.");
@@ -111,19 +120,29 @@ internal static class Commands
         }
     }
 
-    /// <summary>Commandes qui n'existent que sous Windows (registre, menus de l'Explorateur).</summary>
-    public static bool IsWindowsOnly(Command command) => command is Command.Register or Command.Unregister
-        or Command.AddContextMenu or Command.RemoveContextMenu or Command.AddModernContextMenu or Command.RemoveModernContextMenu;
+    /// <summary>Commandes qui n'existent que sous Windows (menus de l'Explorateur).</summary>
+    public static bool IsWindowsOnly(Command command) =>
+        command is Command.AddContextMenu or Command.RemoveContextMenu or Command.AddModernContextMenu or Command.RemoveModernContextMenu;
 
-    /// <summary>Réponse d'une commande propre à Windows sur un autre OS : un message, jamais une exception.</summary>
-    public static CommandResult NotSupported(string commandName) =>
-        new(1, $"{commandName} : commande disponible seulement sous Windows pour l'instant.");
+    /// <summary>Réponse d'une commande propre à un OS sur un autre : un message, jamais une exception.</summary>
+    public static CommandResult NotSupported(string commandName, string platforms = "Windows") =>
+        new(1, $"{commandName} : commande disponible seulement sous {platforms} pour l'instant.");
+
+    /// <summary>--register / --unregister : registre sous Windows, fichier .desktop sous Linux.</summary>
+    private static CommandResult RunRegistration(Command command, string[] args)
+    {
+        bool machine = IsMachineScope(args);
+        bool register = command == Command.Register;
+        if (OperatingSystem.IsWindows())
+            return register ? Register(machine) : Unregister(machine);
+        if (OperatingSystem.IsLinux())
+            return register ? RegisterLinux(machine) : UnregisterLinux(machine);
+        return NotSupported(args[0], "Windows et Linux");
+    }
 
     [SupportedOSPlatform("windows")]
     private static CommandResult RunWindowsOnly(Command command, string[] args) => command switch
     {
-        Command.Register => Register(IsMachineScope(args)),
-        Command.Unregister => Unregister(IsMachineScope(args)),
         Command.AddContextMenu => AddContextMenu(),
         Command.RemoveContextMenu => RemoveContextMenu(),
         Command.AddModernContextMenu => AddModernContextMenu(),
@@ -200,6 +219,77 @@ internal static class Commands
                 .AppendLine("BrowserRouter est encore le navigateur par défaut pour http/https :")
                 .Append("choisir un autre navigateur dans Paramètres > Applications par défaut (page ouverte).");
             Process.Start(new ProcessStartInfo("ms-settings:defaultapps") { UseShellExecute = true })?.Dispose();
+        }
+        return new CommandResult(0, text.ToString());
+    }
+
+    /// <summary>
+    /// Linux : écrit browserrouter.desktop (utilisateur, ou /usr/local/share/applications avec --machine).
+    /// Ne change jamais le navigateur par défaut : indique seulement comment le faire.
+    /// </summary>
+    [SupportedOSPlatform("linux")]
+    private static CommandResult RegisterLinux(bool machine)
+    {
+        string exePath = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'exécutable introuvable.");
+        var environment = PlatformPaths.LinuxEnvironment.Current;
+        string userDirectory = DesktopEntry.UserDirectory(environment);
+        string directory = machine ? DesktopEntry.MachineDirectory : userDirectory;
+        string path = DesktopEntry.Install(directory, exePath);
+        DesktopEntry.UpdateDatabase(directory, environment);
+
+        var text = new StringBuilder()
+            .AppendLine($"BrowserRouter enregistré ({(machine ? "machine" : "utilisateur")}).")
+            .AppendLine($"  Fichier  : {path}")
+            .AppendLine($"  Commande : {DesktopEntry.ExecLine(exePath)}")
+            .AppendLine($"  Types    : {string.Join(", ", DesktopEntry.MimeTypes)}")
+            .AppendLine();
+        if (machine)
+        {
+            text.AppendLine("Chaque utilisateur choisit ensuite son navigateur par défaut :")
+                .AppendLine($"  {DesktopEntry.SetDefaultCommand(DesktopEntry.FileName)}");
+            if (File.Exists(Path.Combine(userDirectory, DesktopEntry.FileName)))
+            {
+                text.AppendLine()
+                    .AppendLine($"Attention : {Path.Combine(userDirectory, DesktopEntry.FileName)} existe aussi et masque cette entrée")
+                    .AppendLine("pour cet utilisateur. Le retirer : browserrouter --unregister (sans sudo).");
+            }
+        }
+        else if (DesktopEntry.CurrentDefault(environment) is var current && current == DesktopEntry.FileName)
+        {
+            text.AppendLine("BrowserRouter est déjà le navigateur par défaut pour http/https : rien d'autre à faire.");
+        }
+        else
+        {
+            text.AppendLine($"Navigateur par défaut actuel : {current ?? "(inconnu)"}")
+                .AppendLine("Pour choisir BrowserRouter (--register ne le fait pas ; build/install.sh le propose) :")
+                .AppendLine($"  {DesktopEntry.SetDefaultCommand(DesktopEntry.FileName)}")
+                .AppendLine("ou les paramètres du bureau (applications par défaut, navigateur web).");
+        }
+        text.Append("Le chemin de l'exécutable est écrit tel quel : après un déplacement, relancer --register.");
+        return new CommandResult(0, text.ToString());
+    }
+
+    /// <summary>Linux : supprime seulement browserrouter.desktop, dans le même dossier que --register.</summary>
+    [SupportedOSPlatform("linux")]
+    private static CommandResult UnregisterLinux(bool machine)
+    {
+        var environment = PlatformPaths.LinuxEnvironment.Current;
+        string directory = machine ? DesktopEntry.MachineDirectory : DesktopEntry.UserDirectory(environment);
+        string path = Path.Combine(directory, DesktopEntry.FileName);
+        bool removed = DesktopEntry.Remove(directory);
+        if (removed)
+            DesktopEntry.UpdateDatabase(directory, environment);
+
+        var text = new StringBuilder().Append(removed
+            ? $"Enregistrement BrowserRouter supprimé ({path})."
+            : $"Aucun enregistrement BrowserRouter à supprimer ({path} absent).");
+        if (!machine && DesktopEntry.FileName.Equals(DesktopEntry.CurrentDefault(environment), StringComparison.Ordinal))
+        {
+            text.AppendLine()
+                .AppendLine()
+                .AppendLine("BrowserRouter est encore le navigateur par défaut pour http/https : en choisir un autre, par exemple")
+                .AppendLine($"  {DesktopEntry.SetDefaultCommand("firefox.desktop")}")
+                .Append("ou dans les paramètres du bureau.");
         }
         return new CommandResult(0, text.ToString());
     }

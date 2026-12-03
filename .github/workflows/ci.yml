@@ -63,3 +63,33 @@ jobs:
           name: test-results-${{ matrix.os }}
           path: TestResults/*.trx
           if-no-files-found: ignore
+
+  # Bout en bout Linux (équivalent du scénario Basic de la Windows Sandbox) : install.sh dans un HOME jetable,
+  # clics par xdg-open / gio vers de faux navigateurs, désinstallation. Par utilisateur, puis --all-users (sudo).
+  e2e-linux:
+    name: End-to-end (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install prerequisites
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang zlib1g-dev xdg-utils libglib2.0-bin desktop-file-utils jq
+
+      - name: Per-user install
+        run: simulation/linux/e2e.sh --results simulation/results/user
+
+      - name: All-users install
+        run: simulation/linux/e2e.sh --skip-build --all-users --results simulation/results/all-users
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-linux
+          path: simulation/results/
+          if-no-files-found: ignore

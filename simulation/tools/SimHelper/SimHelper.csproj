@@ -1,15 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Outil de simulation, copié/renommé dans la sandbox :
-      - en Postman.exe / code.exe / Unknown.exe : joue l'application appelante ;
-      - en chrome.exe : faux Chrome qui enregistre les arguments reçus.
-    WinExe : pas de fenêtre console qui clignote quand le routeur le lance.
+    Outil de simulation, copié/renommé dans la sandbox Windows ou le test de bout en bout Linux :
+      - en Postman.exe / code.exe / Unknown.exe (Linux : Postman, code…) : joue l'application appelante ;
+      - en chrome.exe (Linux : google-chrome, firefox…) : faux navigateur qui enregistre les arguments reçus.
+    WinExe : pas de fenêtre console qui clignote quand le routeur le lance (sans effet sous Linux).
+    net8.0 (Directory.Build.props) : publié pour win-x64 (simulation\build.ps1) et linux-x64 (simulation/linux/e2e.sh).
   -->
   <PropertyGroup>
-    <!-- Windows seulement (Directory.Build.props cible net8.0) ; EnableWindowsTargeting : compile aussi en CI Linux. -->
-    <TargetFramework>net8.0-windows</TargetFramework>
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <OutputType>WinExe</OutputType>
     <AssemblyName>SimHelper</AssemblyName>
     <RootNamespace>SimHelper</RootNamespace>
