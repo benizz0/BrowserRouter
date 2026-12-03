@@ -82,13 +82,7 @@ internal static class DesktopEntry
         if (!entry.TryGetValue("Exec", out string? exec) || SplitExec(UnescapeString(exec)) is not { Count: > 0 } words)
             throw new InvalidDataException("Ce fichier .desktop n'a pas de clé Exec (pas un lanceur d'application).");
 
-        int i = 0;
-        if (RuleEngine.ImageName(words[0]) == "env")
-        {
-            for (i = 1; i < words.Count && (words[i].StartsWith('-') || words[i].Contains('=')); i++)
-            {
-            }
-        }
+        int i = RuleEngine.ImageName(words[0]) == "env" ? SkipEnvPrefix(words, exec) : 0;
         if (i >= words.Count)
             throw new InvalidDataException($"Programme introuvable dans « Exec={exec} ».");
 
@@ -105,6 +99,56 @@ internal static class DesktopEntry
                 "Choisir l'exécutable de l'application.");
         }
         return program;
+    }
+
+    /// <summary>
+    /// Index du programme après « env [options] [VAR=valeur…] ». Les options qui prennent un opérande séparé
+    /// (-u NOM, -C DOSSIER, --unset NOM, --chdir DOSSIER, y compris en grappe : -iu NOM) le consomment ;
+    /// la forme collée (-uNOM, --unset=NOM) non. « -- » ou une affectation VAR=valeur termine les options.
+    /// </summary>
+    /// <exception cref="InvalidDataException">-S / --split-string : la commande est dans une chaîne à redécouper.</exception>
+    private static int SkipEnvPrefix(List<string> words, string exec)
+    {
+        int i = 1;
+        bool options = true;
+        for (; i < words.Count; i++)
+        {
+            string word = words[i];
+            if (options && word is "--" or "-")
+            {
+                options = word == "-"; // « - » (= -i) est une option ; « -- » termine les options
+            }
+            else if (options && word.StartsWith("--", StringComparison.Ordinal))
+            {
+                if (word.StartsWith("--split-string", StringComparison.Ordinal))
+                    throw new InvalidDataException($"« env --split-string » non pris en charge : choisir l'exécutable de l'application (Exec={exec}).");
+                if (word is "--unset" or "--chdir")
+                    i++; // opérande séparé
+            }
+            else if (options && word.Length > 1 && word[0] == '-')
+            {
+                for (int k = 1; k < word.Length; k++)
+                {
+                    if (word[k] == 'S')
+                        throw new InvalidDataException($"« env -S » non pris en charge : choisir l'exécutable de l'application (Exec={exec}).");
+                    if (word[k] is 'u' or 'C')
+                    {
+                        if (k == word.Length - 1)
+                            i++; // -u NOM : le nom est le mot suivant ; -uNOM : collé, rien à sauter
+                        break;
+                    }
+                }
+            }
+            else if (word.Contains('='))
+            {
+                options = false; // env s'arrête aux options au premier mot qui n'en est pas une
+            }
+            else
+            {
+                break;
+            }
+        }
+        return i;
     }
 
     private static string SandboxedMessage(string kind, string relay) =>

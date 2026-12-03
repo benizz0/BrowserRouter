@@ -189,6 +189,11 @@ public class FileManagerMenuTests : IDisposable
     [InlineData("Exec=/opt/app\\sdir/run", "/opt/app")] // \s devient une espace avant le découpage (spécification)
     [InlineData("Exec=\"/opt/a\\\\\\\\b/run\"", "/opt/a\\b/run")]
     [InlineData("Exec=/opt/100%%/run", "/opt/100%/run")]
+    [InlineData("Exec=env -u WAYLAND_DISPLAY /usr/bin/code %U", "/usr/bin/code")]
+    [InlineData("Exec=env -iu WAYLAND_DISPLAY -C /tmp FOO=1 /usr/bin/code %U", "/usr/bin/code")]
+    [InlineData("Exec=env --unset WAYLAND_DISPLAY --chdir=/tmp /usr/bin/code", "/usr/bin/code")]
+    [InlineData("Exec=env -uWAYLAND_DISPLAY --unset=X - /usr/bin/code", "/usr/bin/code")]
+    [InlineData("Exec=env -- FOO=1 /usr/bin/code", "/usr/bin/code")]
     public void ExecProgram_FirstWordOfExec(string execLine, string expected)
     {
         string content = $"# lanceur\n[Desktop Entry]\nName=App\n{execLine}\nExec[fr]=ignored\n\n[Desktop Action new]\nExec=other\n";
@@ -211,6 +216,9 @@ public class FileManagerMenuTests : IDisposable
     [InlineData("Exec=env BAMF_DESKTOP_FILE_HINT=/var/lib/snapd/desktop/applications/x.desktop /snap/bin/x %U", "Snap")]
     [InlineData("Exec=sh -c \"cd ~/app && ./run\"", "sh")]
     [InlineData("Exec=env", "Programme introuvable")]
+    [InlineData("Exec=env -u WAYLAND_DISPLAY", "Programme introuvable")]
+    [InlineData("Exec=env -S \"code --new-window\" %U", "-S")]
+    [InlineData("Exec=env --split-string=\"code\" %U", "--split-string")]
     public void ExecProgram_UnusableLauncher_ThrowsWithReason(string execLine, string reason)
     {
         var ex = Assert.Throws<InvalidDataException>(() => DesktopEntry.ExecProgram($"[Desktop Entry]\n{execLine}\n"));
