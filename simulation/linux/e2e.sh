@@ -125,6 +125,13 @@ check_privacy() {
 }
 
 # --- 1. Installation ---
+# --no-default d'abord : enregistré, mais aucun choix de navigateur écrit (même quand BrowserRouter est le seul
+# .desktop qui déclare http/https, donc le défaut implicite).
+"$ROOT/build/install.sh" --binary "$OUT/router/browserrouter" --no-default "${INSTALL_FLAGS[@]}" > "$RESULTS/install-no-default.txt" 2>&1 \
+    || fail "install.sh --no-default failed (see install-no-default.txt)"
+[ ! -e "$XDG_CONFIG_HOME/mimeapps.list" ] || fail "--no-default wrote $XDG_CONFIG_HOME/mimeapps.list"
+result install-no-default "mimeapps.list untouched"
+
 "$ROOT/build/install.sh" --binary "$OUT/router/browserrouter" --yes "${INSTALL_FLAGS[@]}" > "$RESULTS/install.txt" 2>&1 \
     || fail "install.sh failed (see install.txt)"
 [ -x "$ROUTER" ] || fail "$ROUTER missing"

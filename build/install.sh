@@ -128,16 +128,18 @@ propose_default() {
         echo "xdg-mime introuvable (paquet xdg-utils) : choisir BrowserRouter dans les paramètres du bureau."
         return 0
     fi
-    local current
-    current=$(default_browser)
-    if [ "$current" = "$DESKTOP_ID" ]; then
-        # Peut n'être qu'implicite (seul .desktop qui déclare https, sans mimeapps.list) : gio n'en tient pas
-        # compte. Même choix rendu explicite, sans question.
-        xdg-mime default "$DESKTOP_ID" "${MIME_TYPES[@]}"
-        echo "BrowserRouter est déjà le navigateur par défaut."
-        return 0
+    local http https question
+    http=$(xdg-mime query default x-scheme-handler/http 2>/dev/null || true)
+    https=$(default_browser)
+    if [ "$http" = "$DESKTOP_ID" ] && [ "$https" = "$DESKTOP_ID" ]; then
+        # Peut n'être qu'implicite (seul .desktop qui déclare http/https, sans mimeapps.list) : gio n'en tient
+        # pas compte. Le rendre explicite modifie mimeapps.list : seulement après confirmation.
+        question="BrowserRouter est déjà le navigateur par défaut ; enregistrer ce choix (mimeapps.list) ?"
+    else
+        question="Choisir BrowserRouter comme navigateur par défaut (actuel : http=${http:-inconnu}, https=${https:-inconnu}) ?"
     fi
-    if confirm "Choisir BrowserRouter comme navigateur par défaut pour http/https (actuel : ${current:-inconnu}) ?"; then
+    # Toute écriture passe par confirm : --no-default n'écrit jamais rien.
+    if confirm "$question"; then
         xdg-mime default "$DESKTOP_ID" "${MIME_TYPES[@]}"
         echo "Navigateur par défaut : $(default_browser)"
     else
