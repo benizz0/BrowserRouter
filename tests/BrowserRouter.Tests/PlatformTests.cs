@@ -57,8 +57,8 @@ public class PlatformTests
     [Theory]
     [InlineData("--register", false)]
     [InlineData("--unregister", false)]
-    [InlineData("--add-context-menu", true)]
-    [InlineData("--remove-context-menu", true)]
+    [InlineData("--add-context-menu", false)]
+    [InlineData("--remove-context-menu", false)]
     [InlineData("--add-modern-context-menu", true)]
     [InlineData("--remove-modern-context-menu", true)]
     [InlineData("--help", false)]
@@ -83,8 +83,7 @@ public class PlatformTests
     [NonWindowsFact]
     public void NonWindows_WindowsOnlyCommands_AnswerWithoutThrowing()
     {
-        foreach (string name in new[] { "--add-context-menu", "--remove-context-menu",
-                     "--add-modern-context-menu", "--remove-modern-context-menu" })
+        foreach (string name in new[] { "--add-modern-context-menu", "--remove-modern-context-menu" })
         {
             string[] args = [name, "--machine"];
             CommandResult result = Commands.Run(Commands.Identify(args)!.Value, args);

@@ -162,8 +162,9 @@ docker run --rm -v "$PWD:/src" -w /src mcr.microsoft.com/dotnet/sdk:8.0 bash -c 
    - `sh` : `call --sh <browserrouter> <url>`, via `/bin/sh -c` ; `exec` : enfant direct ; `dryrun` : `browserrouter --test`.
    
    Mêmes vérifications que sous Windows, et aucun fichier autre que `config.json` dans `~/.config/BrowserRouter`.
-3. **Désinstallation :** `build/install.sh --uninstall --yes`. Plus de binaire ni de `.desktop`, plus aucune mention de `browserrouter.desktop` dans la configuration XDG ; le faux navigateur `fakefox.desktop` redevient celui par défaut ; `config.json` est conservé.
+3. **Menu contextuel (étape 6d) :** faux `dolphin` et `nautilus` (scripts vides) dans `PATH`, faux `Local State` de Chrome, puis `browserrouter --add-context-menu`. Vérifie le service menu Dolphin (exécutable, `X-KDE-Submenu`, ligne `Exec` d'un profil) et les scripts Nautilus ; lance un script Nautilus sur un lanceur `insomnia.desktop` (chemin relatif, comme Nautilus), vérifie la règle écrite puis qu'un clic de `Insomnia` par `xdg-open` l'applique ; lance la ligne `Exec` de l'action « Aucune règle » de Dolphin et vérifie que la règle a disparu ; `--remove-context-menu` ne laisse que le script de l'utilisateur (`my-script`). Le menu est recréé avant la désinstallation.
+4. **Désinstallation :** `build/install.sh --uninstall --yes`. Plus de binaire, de `.desktop` ni de menu contextuel, plus aucune mention de `browserrouter.desktop` dans la configuration XDG ; le faux navigateur `fakefox.desktop` redevient celui par défaut ; `config.json` est conservé.
 
-Résultats dans `results/linux-<horodatage>/` : `report.txt`, `install.txt`, `uninstall.txt`, `fakebrowser.jsonl`, sortie de chaque cas. En cas d'échec (ou avec `--keep`), le compte jetable est conservé et son chemin affiché.
+Résultats dans `results/linux-<horodatage>/` : `report.txt`, `install.txt`, `uninstall.txt`, `context-menu*.txt`, `fakebrowser.jsonl`, sortie de chaque cas. En cas d'échec (ou avec `--keep`), le compte jetable est conservé et son chemin affiché.
 
 Pas de serveur X : `xdg-open` veut seulement une variable `DISPLAY` (`:99` par défaut), rien ne s'y connecte. Les cas `gio` sont ignorés si `gio` (`libglib2.0-bin`) manque. KDE (`kde-open`) n'est pas simulé.

@@ -44,10 +44,10 @@ internal static class Commands
           browserrouter --config                     ouvre config.json avec l'application associée aux .json
           browserrouter --set-app "<exe|lnk>" <navigateur> [--profile <p>] [--incognito]
                                                   crée ou modifie la règle de cette application
-                                                  (Linux : chemin de l'exécutable)
+                                                  (Linux : exécutable ou lanceur .desktop)
           browserrouter --set-app "<exe|lnk>" --none  supprime cette règle
           browserrouter --add-context-menu           crée ou rafraîchit le menu « BrowserRouter » du clic droit
-                                                  sur les .exe et .lnk (HKCU)
+                                                  sur les .exe et .lnk (HKCU ; Linux : Dolphin et Nautilus)
           browserrouter --remove-context-menu        supprime ce menu
           browserrouter --add-modern-context-menu    crée ou rafraîchit la liste du menu moderne de Windows 11
                                                   (HKCU ; package installé par build\install.ps1
@@ -94,6 +94,7 @@ internal static class Commands
             return command switch
             {
                 Command.Register or Command.Unregister => RunRegistration(command, args),
+                Command.AddContextMenu or Command.RemoveContextMenu => RunContextMenu(command, args),
                 Command.ListProfiles => ListProfiles(args.Length > 1 ? args[1] : null),
                 Command.Test when args.Length == 2 => Test(args[1]),
                 Command.Config => OpenConfig(),
@@ -120,9 +121,9 @@ internal static class Commands
         }
     }
 
-    /// <summary>Commandes qui n'existent que sous Windows (menus de l'Explorateur).</summary>
+    /// <summary>Commandes qui n'existent que sous Windows (menu moderne de l'Explorateur).</summary>
     public static bool IsWindowsOnly(Command command) =>
-        command is Command.AddContextMenu or Command.RemoveContextMenu or Command.AddModernContextMenu or Command.RemoveModernContextMenu;
+        command is Command.AddModernContextMenu or Command.RemoveModernContextMenu;
 
     /// <summary>Réponse d'une commande propre à un OS sur un autre : un message, jamais une exception.</summary>
     public static CommandResult NotSupported(string commandName, string platforms = "Windows") =>
@@ -140,11 +141,20 @@ internal static class Commands
         return NotSupported(args[0], "Windows et Linux");
     }
 
+    /// <summary>--add-context-menu / --remove-context-menu : registre sous Windows, gestionnaires de fichiers sous Linux.</summary>
+    private static CommandResult RunContextMenu(Command command, string[] args)
+    {
+        bool add = command == Command.AddContextMenu;
+        if (OperatingSystem.IsWindows())
+            return add ? AddContextMenu() : RemoveContextMenu();
+        if (OperatingSystem.IsLinux())
+            return add ? AddContextMenuLinux() : RemoveContextMenuLinux();
+        return NotSupported(args[0], "Windows et Linux");
+    }
+
     [SupportedOSPlatform("windows")]
     private static CommandResult RunWindowsOnly(Command command, string[] args) => command switch
     {
-        Command.AddContextMenu => AddContextMenu(),
-        Command.RemoveContextMenu => RemoveContextMenu(),
         Command.AddModernContextMenu => AddModernContextMenu(),
         Command.RemoveModernContextMenu => RemoveModernContextMenu(),
         _ => new CommandResult(2, Usage),
@@ -279,10 +289,13 @@ internal static class Commands
         bool removed = DesktopEntry.Remove(directory);
         if (removed)
             DesktopEntry.UpdateDatabase(directory, environment);
+        int menuFiles = FileManagerMenu.Remove(environment); // menu de l'utilisateur, même avec --machine (comme HKCU)
 
         var text = new StringBuilder().Append(removed
             ? $"Enregistrement BrowserRouter supprimé ({path})."
             : $"Aucun enregistrement BrowserRouter à supprimer ({path} absent).");
+        if (menuFiles > 0)
+            text.Append(" Menu contextuel supprimé.");
         if (!machine && DesktopEntry.FileName.Equals(DesktopEntry.CurrentDefault(environment), StringComparison.Ordinal))
         {
             text.AppendLine()
@@ -468,6 +481,55 @@ internal static class Commands
     }
 
     /// <summary>
+    /// Linux : menu « BrowserRouter » de Dolphin (service menu) et de Nautilus (scripts), pour les gestionnaires
+    /// installés. Seuls des fichiers de BrowserRouter, sous $XDG_DATA_HOME.
+    /// </summary>
+    [SupportedOSPlatform("linux")]
+    private static CommandResult AddContextMenuLinux()
+    {
+        string exePath = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'exécutable introuvable.");
+        var environment = PlatformPaths.LinuxEnvironment.Current;
+        List<FileManagerMenu.FileManager> managers = FileManagerMenu.Detect(environment);
+        if (managers.Count == 0)
+        {
+            return new CommandResult(1,
+                "Aucun gestionnaire de fichiers pris en charge (Dolphin, Nautilus) trouvé dans PATH : aucun menu écrit." +
+                Environment.NewLine + "--set-app reste utilisable en ligne de commande.");
+        }
+        List<ContextMenuBrowser> browsers = ContextMenu.DiscoverBrowsers(TryLoadConfig());
+        List<string> written = FileManagerMenu.Install(environment, exePath, FileManagerMenu.BuildGroups(browsers), managers);
+
+        var text = new StringBuilder().AppendLine("Menu contextuel BrowserRouter ajouté :");
+        if (managers.Contains(FileManagerMenu.FileManager.Dolphin))
+        {
+            text.AppendLine($"  Dolphin  : {FileManagerMenu.DolphinDirectory(environment)}/{FileManagerMenu.DolphinFileName}")
+                .AppendLine("             clic droit sur un exécutable ou un lanceur .desktop, puis BrowserRouter");
+        }
+        if (managers.Contains(FileManagerMenu.FileManager.Nautilus))
+        {
+            text.AppendLine($"  Nautilus : {FileManagerMenu.NautilusDirectory(environment)}/")
+                .AppendLine("             clic droit sur un fichier, puis Scripts > BrowserRouter");
+        }
+        text.AppendLine($"  {written.Count} fichier(s) écrit(s).").AppendLine();
+        if (browsers.Count == 0)
+            text.AppendLine("Aucun navigateur trouvé : seule l'entrée « Aucune règle » est proposée.");
+        foreach (ContextMenuBrowser browser in browsers)
+            text.AppendLine($"  {ContextMenu.DisplayName(browser.Browser.Name)} : {browser.Profiles.Count} profil(s)");
+        return new CommandResult(0, text.AppendLine()
+            .Append("Après l'ajout d'un profil ou d'un navigateur, ou un déplacement de l'exécutable, relancer --add-context-menu.")
+            .ToString());
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static CommandResult RemoveContextMenuLinux()
+    {
+        int removed = FileManagerMenu.Remove(PlatformPaths.LinuxEnvironment.Current);
+        return new CommandResult(0, removed > 0
+            ? $"Menu contextuel BrowserRouter supprimé ({removed} fichier(s), Dolphin et Nautilus)."
+            : "Aucun menu contextuel BrowserRouter à supprimer.");
+    }
+
+    /// <summary>
     /// --add-modern-context-menu : liste du menu moderne de Windows 11 dans HKCU, lue par BrowserRouter.Shell.dll
     /// à chaque ouverture du menu. Le package d'identité qui déclare la DLL est installé par build\install.ps1.
     /// </summary>
@@ -590,7 +652,7 @@ internal static class Commands
 
     /// <summary>
     /// Chemin complet de l'exe : le fichier lui-même, ou la cible d'un raccourci .lnk.
-    /// Linux : un fichier exécutable, quel que soit son nom (les .desktop viendront avec l'étape 6d).
+    /// Linux : un fichier exécutable, quel que soit son nom, ou un lanceur .desktop (programme de sa clé Exec).
     /// </summary>
     /// <exception cref="IOException">Fichier absent, raccourci illisible ou cible qui n'est pas un .exe.</exception>
     public static string ResolveApplication(string path)
@@ -600,6 +662,8 @@ internal static class Commands
             throw new FileNotFoundException($"Fichier introuvable : {path}");
         if (OperatingSystem.IsLinux())
         {
+            if (Path.GetExtension(path).Equals(".desktop", StringComparison.OrdinalIgnoreCase))
+                return ResolveLinuxDesktopEntry(path);
             if (!PlatformPaths.IsLinuxExecutable(path))
                 throw new IOException($"Attendu : un fichier exécutable ({path}).");
             return ResolveLinuxBinary(path);
@@ -619,6 +683,21 @@ internal static class Commands
         if (!Path.GetExtension(target).Equals(".exe", StringComparison.OrdinalIgnoreCase))
             throw new IOException($"La cible de ce raccourci n'est pas un .exe : {target}");
         return target;
+    }
+
+    /// <summary>
+    /// Lanceur .desktop : premier mot de Exec. Un nom seul est cherché dans PATH (introuvable : gardé tel quel, la
+    /// règle ne retient que le nom) ; un exécutable trouvé passe par <see cref="ResolveLinuxBinary"/>, comme un clic
+    /// sur l'exécutable lui-même.
+    /// </summary>
+    [SupportedOSPlatform("linux")]
+    internal static string ResolveLinuxDesktopEntry(string path)
+    {
+        string program = DesktopEntry.ExecProgram(File.ReadAllText(path));
+        string? found = program.Contains('/')
+            ? Path.GetFullPath(program)
+            : PlatformPaths.FindLinuxCommand(program, PlatformPaths.LinuxEnvironment.Current);
+        return found is not null && PlatformPaths.IsLinuxExecutable(found) ? ResolveLinuxBinary(found) : program;
     }
 
     /// <summary>

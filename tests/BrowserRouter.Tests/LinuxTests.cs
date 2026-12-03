@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using FileManager = BrowserRouter.FileManagerMenu.FileManager;
 using LinuxEnvironment = BrowserRouter.PlatformPaths.LinuxEnvironment;
 
 namespace BrowserRouter.Tests;
@@ -453,5 +454,102 @@ public class LinuxTests : IDisposable
         Assert.Equal(0, accepted.ExitCode);
         Rule rule = Assert.Single(ConfigLoader.Parse(File.ReadAllText(Path.Combine(config, ConfigLoader.FileName))).Rules);
         Assert.Equal(("postman", "edge"), (rule.Process, rule.Browser));
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void SetApp_Linux_DesktopEntry_UsesExecProgram()
+    {
+        string config = Path.Combine(_root, "config");
+        string app = Path.Combine(_root, "my apps", "Postman");
+        Directory.CreateDirectory(config);
+        Directory.CreateDirectory(Path.GetDirectoryName(app)!);
+        File.WriteAllBytes(app, []);
+        File.SetUnixFileMode(app, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        string launcher = Path.Combine(_root, "postman.desktop"); // un .desktop n'a pas besoin du bit x
+        File.WriteAllText(launcher,
+            $"[Desktop Entry]\nType=Application\nName=Postman\nExec=env GDK_BACKEND=x11 {DesktopEntry.QuoteExecArgument(app)} %U\n");
+        string notInstalled = Path.Combine(_root, "other.desktop");
+        File.WriteAllText(notInstalled, "[Desktop Entry]\nType=Application\nExec=zz-not-installed-app --new-window %U\n");
+
+        Assert.Equal(0, Commands.SetApp(["--set-app", launcher, "edge", "--profile", "Profile 2"], config).ExitCode);
+        Assert.Equal(0, Commands.SetApp(["--set-app", notInstalled, "firefox"], config).ExitCode);
+
+        List<Rule> rules = ConfigLoader.Parse(File.ReadAllText(Path.Combine(config, ConfigLoader.FileName))).Rules;
+        Assert.Equal(("Postman", "edge", "Profile 2"), (rules[0].Process, rules[0].Browser, rules[0].Profile));
+        Assert.Equal(("zz-not-installed-app", "firefox"), (rules[1].Process, rules[1].Browser));
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void SetApp_Linux_FlatpakDesktopEntry_IsRefusedWithoutWriting()
+    {
+        string config = Path.Combine(_root, "config");
+        Directory.CreateDirectory(config);
+        string launcher = Path.Combine(_root, "com.slack.Slack.desktop");
+        File.WriteAllText(launcher,
+            "[Desktop Entry]\nType=Application\nExec=/usr/bin/flatpak run --branch=stable com.slack.Slack @@u %U @@\nX-Flatpak=com.slack.Slack\n");
+
+        CommandResult result = Commands.SetApp(["--set-app", launcher, "chrome"], config);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("Flatpak", result.Text);
+        Assert.False(File.Exists(Path.Combine(config, ConfigLoader.FileName)));
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void FileManagerMenu_Linux_InstallThenRemove_TouchesOnlyItsOwnFiles()
+    {
+        var environment = new LinuxEnvironment(_root, Path.Combine(_root, ".config"), null, Path.Combine(_root, "data"));
+        string dolphinDir = FileManagerMenu.DolphinDirectory(environment);
+        string nautilusDir = FileManagerMenu.NautilusDirectory(environment);
+        string scripts = Path.GetDirectoryName(nautilusDir)!;
+        Directory.CreateDirectory(dolphinDir);
+        Directory.CreateDirectory(nautilusDir);
+        string otherMenu = Path.Combine(dolphinDir, "other.desktop");
+        string userScript = Path.Combine(scripts, "my-script");
+        string userScriptInOurFolder = Path.Combine(nautilusDir, "Mine");
+        File.WriteAllText(otherMenu, "[Desktop Entry]\n");
+        File.WriteAllText(userScript, "#!/bin/sh\n");
+        File.WriteAllText(userScriptInOurFolder, "#!/bin/sh\n");
+        var browser = new ContextMenuBrowser(new BrowserTarget("chrome", BrowserType.Chrome, "/opt/google/chrome/chrome"),
+            [new ContextMenuProfile("Profile 1 (Travail)", "Profile 1")]);
+        List<FileManagerMenuGroup> groups = FileManagerMenu.BuildGroups([browser]);
+        FileManager[] both = [FileManager.Dolphin, FileManager.Nautilus];
+
+        List<string> written = FileManagerMenu.Install(environment, "/usr/local/bin/browserrouter", groups, both);
+        written = FileManagerMenu.Install(environment, "/usr/local/bin/browserrouter", groups, both); // rafraîchir
+
+        string dolphinMenu = Path.Combine(dolphinDir, FileManagerMenu.DolphinFileName);
+        string profileScript = Path.Combine(nautilusDir, "Chrome", "Profile 1 (Travail)");
+        Assert.Contains(dolphinMenu, written);
+        Assert.Contains(profileScript.Replace('\\', '/'), written.Select(p => p.Replace('\\', '/')));
+        Assert.Equal(1 + 3 + 1, written.Count); // Dolphin + 3 entrées Chrome + « Aucune règle »
+        Assert.NotEqual(0, (int)(File.GetUnixFileMode(dolphinMenu) & UnixFileMode.UserExecute));
+        Assert.NotEqual(0, (int)(File.GetUnixFileMode(profileScript) & UnixFileMode.UserExecute));
+
+        // Le script lance vraiment --set-app avec le fichier sélectionné.
+        string fake = Path.Combine(_root, "fake-router");
+        string received = Path.Combine(_root, "args.txt");
+        File.WriteAllText(fake, $"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{received}'\n");
+        File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        string script = Path.Combine(_root, "run.sh");
+        File.WriteAllText(script, FileManagerMenu.NautilusScript(fake, ["chrome", "--profile", "Profile 1"]));
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        using (var process = Process.Start(script, ["/apps/it's me.desktop"]))
+            process.WaitForExit();
+        Assert.Equal(["--set-app", "/apps/it's me.desktop", "chrome", "--profile", "Profile 1"],
+            File.ReadAllText(received).TrimEnd('\n').Split('\n'));
+
+        int removed = FileManagerMenu.Remove(environment);
+
+        Assert.Equal(5, removed);
+        Assert.False(File.Exists(dolphinMenu));
+        Assert.False(Directory.Exists(Path.Combine(nautilusDir, "Chrome")));
+        Assert.True(File.Exists(otherMenu));
+        Assert.True(File.Exists(userScript));
+        Assert.True(File.Exists(userScriptInOurFolder)); // dossier BrowserRouter gardé : il n'est pas vide
+        Assert.Equal(0, FileManagerMenu.Remove(environment));
     }
 }
