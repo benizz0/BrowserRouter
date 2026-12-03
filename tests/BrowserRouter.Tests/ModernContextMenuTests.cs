@@ -251,4 +251,16 @@ public sealed class ModernContextMenuTests : IDisposable
             verb => Assert.Equal(ModernContextMenu.ClassId, verb.Attribute("Clsid")!.Value, ignoreCase: true));
         Assert.Equal([".exe", ".lnk"], manifest.Descendants(desktop5 + "ItemType").Select(t => t.Attribute("Type")!.Value));
     }
+
+    /// <summary>install.ps1 recrée ou retire les menus de l'utilisateur d'après ces clés : mêmes noms que le code.</summary>
+    [Fact]
+    public void InstallScript_UsesMenuKeysAndPackageName()
+    {
+        string script = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "install.ps1"));
+
+        Assert.Contains($"$classicMenuKey = 'HKCU:\\{ContextMenu.VerbKey(ContextMenu.FileClasses[0])}'", script);
+        Assert.Contains($"$modernMenuKey = 'HKCU:\\{ModernContextMenu.Key}'", script);
+        Assert.Contains($"$shellPackage = '{ModernContextMenu.PackageName}'", script);
+        Assert.Contains($"'{ModernContextMenu.ShellDllName}'", script);
+    }
 }
