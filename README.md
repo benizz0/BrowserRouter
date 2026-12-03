@@ -1,4 +1,4 @@
-# BrowserRouter
+# <img src="docs/icon.png" alt="" width="48" height="48" align="absmiddle"> BrowserRouter
 
 [![CI](https://github.com/benizz0/BrowserRouter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/benizz0/BrowserRouter/actions/workflows/ci.yml)
 
