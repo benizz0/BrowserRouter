@@ -93,6 +93,26 @@ public class ConfigTests
     private const string ChromeWithAccents = @"C:\Program Files\Google\Chrome Éd\Application\chrome.exe";
 
     [Fact]
+    public void TemplateResource_IsEmbedded_WithSingleChromePathPlaceholder()
+    {
+        string raw = ConfigLoader.ReadTemplate();
+
+        Assert.StartsWith("{", raw);
+        Assert.Equal(1, raw.Split(ConfigLoader.ChromePathPlaceholder).Length - 1);
+        // Le modèle brut reste un JSON valide (le marqueur est une simple chaîne).
+        Assert.Equal(ConfigLoader.ChromePathPlaceholder, ConfigLoader.Parse(raw).Browsers["chrome"].Path);
+    }
+
+    [Fact]
+    public void DefaultTemplate_ReplacesPlaceholder_AndEscapesPath()
+    {
+        string template = ConfigLoader.DefaultTemplate(@"C:\A ""quoted"" dir\chrome.exe");
+
+        Assert.DoesNotContain(ConfigLoader.ChromePathPlaceholder, template);
+        Assert.Equal(@"C:\A ""quoted"" dir\chrome.exe", ConfigLoader.Parse(template).Browsers["chrome"].Path);
+    }
+
+    [Fact]
     public void DefaultTemplate_ParsesToDefaults_WithNoActiveRule()
     {
         RouterConfig config = ConfigLoader.Parse(ConfigLoader.DefaultTemplate(ChromeWithAccents));

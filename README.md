@@ -259,7 +259,8 @@ src/BrowserRouter/        browserrouter.exe (WinExe, net8.0-windows)
   Browsers                navigateurs connus/déclarés, chemins, ligne de commande par type, replis
   ChromeLauncher          ligne de commande Chrome / Edge (--single-argument)
   FirefoxProfiles         lecture de profiles.ini
-  Config                  modèle + System.Text.Json source-generated
+  Config                  chargement de config.json + System.Text.Json source-generated
+  config.template.json    modèle commenté écrit au premier lancement (ressource embarquée)
   NativeMethods           P/Invoke (LibraryImport)
 src/BrowserRouter.Shell/  BrowserRouter.Shell.dll : DLL COM du menu moderne (IExplorerCommand, Native AOT)
   AppxManifest.xml        package d'identité (sparse package) : menu des .exe / .lnk + serveur COM
