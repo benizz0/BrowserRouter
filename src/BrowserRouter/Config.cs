@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -121,69 +122,30 @@ internal static class ConfigLoader
         return config;
     }
 
+    /// <summary>Ressource embarquée du modèle (src/BrowserRouter/config.template.json, voir BrowserRouter.csproj).</summary>
+    public const string TemplateResourceName = "BrowserRouter.config.template.json";
+
+    /// <summary>Marqueur du modèle remplacé par le chemin de Chrome détecté (déjà échappé pour JSON).</summary>
+    public const string ChromePathPlaceholder = "{{chromePath}}";
+
     /// <summary>
     /// Modèle écrit au premier lancement : réglages par défaut + exemples en commentaire.
+    /// Le texte vit dans config.template.json (ressource embarquée) et non dans le code.
     /// Chaque exemple commenté finit par une virgule et la dernière entrée active n'en a pas
     /// (ou la virgule finale est tolérée) : on peut décommenter n'importe quel sous-ensemble.
     /// </summary>
     public static string DefaultTemplate(string chromePath)
     {
         string chrome = JsonEncodedText.Encode(chromePath, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString();
-        return $$"""
-            {
-              // Configuration BrowserRouter. Les commentaires // sont autorisés.
-              //   Ouvrir ce fichier         : browserrouter --config
-              //   Vérifier une décision     : browserrouter --test "https://example.com"
-              //
-              // "profile" dépend du navigateur :
-              //   Chrome, Edge, Brave : NOM DU DOSSIER du profil, pas le nom affiché.
-              //     browserrouter --list-profiles chrome   (ou edge, brave) : dossier, nom affiché, email
-              //     ou chrome://version (edge://version, brave://version) dans le profil voulu : la valeur est
-              //     le dernier dossier de "Chemin d'accès au profil" (ex. ...\User Data\Profile 2 -> "Profile 2").
-              //     Premier profil : "Default", puis "Profile 1", "Profile 2"... selon l'ordre de création.
-              //   Firefox : NOM du profil (about:profiles, ou browserrouter --list-profiles firefox).
+        return ReadTemplate().Replace(ChromePathPlaceholder, chrome, StringComparison.Ordinal);
+    }
 
-              // Navigateurs utilisables dans "browser". chrome, edge, brave et firefox sont connus d'office,
-              // avec un chemin détecté automatiquement : n'en déclarer un ici que pour changer son chemin, ou
-              // pour en ajouter un autre ("type" : chrome | edge | firefox ; Vivaldi, Chromium = "chrome").
-              "browsers": {
-                // "firefox": { "type": "firefox", "path": "D:\\Apps\\Mozilla Firefox\\firefox.exe" },
-                // "vivaldi": { "type": "chrome", "path": "C:\\Program Files\\Vivaldi\\Application\\vivaldi.exe" },
-                "chrome": { "type": "chrome", "path": "{{chrome}}" }
-              },
-
-              // Cible quand aucune règle ne correspond. Chaque champ est facultatif :
-              //   "browser"   : navigateur (chrome si absent)
-              //   "profile"   : profil (absent = dernier profil utilisé par le navigateur)
-              //   "incognito" : true = navigation privée
-              "default": { "browser": "chrome", "profile": "Default" },
-
-              // Processus intermédiaires sautés en remontant les parents : l'appelant retenu est le
-              // premier qui n'est pas dans cette liste. Ajouter ici les helpers qui ouvrent les liens
-              // à la place de l'application (ex. "node.exe", "python.exe").
-              "ignoredParents": ["cmd.exe", "rundll32.exe", "explorer.exe"],
-
-              // Règles : la première qui correspond l'emporte, dans l'ordre du fichier.
-              //   Conditions (au moins une ; les deux = ET) :
-              //     "process"     : nom d'exe (Postman.exe ou Postman) ou chemin complet, insensible à la casse
-              //     "urlContains" : morceau de l'URL, insensible à la casse ; s'applique quel que soit l'appelant
-              //   Cible (tout est facultatif) :
-              //     "browser"   : navigateur (absent = celui de "default")
-              //     "profile"   : profil (absent = dernier profil utilisé par ce navigateur)
-              //     "incognito" : true = navigation privée (Chrome/Brave --incognito, Edge --inprivate,
-              //                   Firefox -private-window)
-              "rules": [
-                // Exemples : retirer les // devant une ligne pour l'activer.
-                // { "process": "Postman.exe", "urlContains": "/admin", "profile": "Profile 6" },
-                // { "process": "Postman.exe", "profile": "Profile 2" },
-                // { "process": "Code.exe", "profile": "Profile 3" },
-                // { "process": "C:\\Tools\\MyApp\\MyApp.exe", "profile": "Profile 4" },
-                // { "process": "Teams.exe", "browser": "edge", "profile": "Default" },
-                // { "urlContains": "intranet.example.com", "browser": "edge" },
-                // { "urlContains": "banque.example.com", "browser": "firefox", "incognito": true },
-                // { "urlContains": "login.microsoftonline.com", "profile": "Profile 5" }
-              ]
-            }
-            """;
+    /// <summary>Texte brut du modèle, lu seulement quand config.json manque (pas à chaque clic).</summary>
+    internal static string ReadTemplate()
+    {
+        using Stream stream = typeof(ConfigLoader).Assembly.GetManifestResourceStream(TemplateResourceName)
+            ?? throw new InvalidOperationException($"Ressource {TemplateResourceName} absente de l'assembly.");
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 }
