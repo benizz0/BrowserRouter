@@ -37,6 +37,7 @@ internal static unsafe class Program
     private static string? forwardExecutable;
     private static string[] forwardArguments = [];
     private static int eventCount;
+    private static int activeHandlers; // événements en cours de traitement : le chien de garde attend
     private static double lastActivityMs;
 
     private static int Main(string[] args)
@@ -51,6 +52,9 @@ internal static unsafe class Program
         // Mode console : décrire un PID et ses parents (vérifications à la main sur un Mac).
         if (args.Length == 2 && args[0] == "--describe" && int.TryParse(args[1], out int describePid))
         {
+            // Chain interroge NSRunningApplication (AppKit, chargé dynamiquement).
+            ObjC.LoadAppKit();
+            ObjC.objc_autoreleasePoolPush();
             Console.WriteLine(Json.Array(Chain(describePid)));
             return 0;
         }
@@ -137,6 +141,7 @@ internal static unsafe class Program
             lock (Gate)
             {
                 index = ++eventCount;
+                activeHandlers++;
                 lastActivityMs = Clock.Elapsed.TotalMilliseconds;
             }
 
@@ -163,6 +168,15 @@ internal static unsafe class Program
         catch (Exception e)
         {
             Log(new Json().Add("kind", "error").Add("where", "event").Add("message", e.ToString()));
+        }
+        finally
+        {
+            // Le délai avant de quitter part de la fin du traitement (relais et journal compris).
+            lock (Gate)
+            {
+                activeHandlers--;
+                lastActivityMs = Clock.Elapsed.TotalMilliseconds;
+            }
         }
     }
 
@@ -270,6 +284,8 @@ internal static unsafe class Program
             int count;
             lock (Gate)
             {
+                if (activeHandlers > 0)
+                    continue;
                 idleMs = Clock.Elapsed.TotalMilliseconds - lastActivityMs;
                 count = eventCount;
             }

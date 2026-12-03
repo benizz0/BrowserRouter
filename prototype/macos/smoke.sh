@@ -97,6 +97,13 @@ else
 fi
 info "$(grep '^default:' "$results/handlers.txt")"
 
+# --- 1b. Mode console --describe (sans boucle Cocoa) : ce shell et ses parents --------------------------------
+if describe="$("$app/Contents/MacOS/BrowserRouterProbe" --describe $$ 2>&1)" && printf '%s' "$describe" | grep -q "\"pid\":$$,"; then
+  ok "--describe affiche un PID et ses parents"
+else
+  ko "--describe : $describe"
+fi
+
 # --- 2. Démarrage à froid par open -a -----------------------------------------------------------------------
 sent open-a-cold
 open -a "$app" "https://example.com/?case=open-a-cold"
