@@ -397,6 +397,8 @@ public class SetAppCommandTests : IDisposable
         Directory.CreateDirectory(_configDirectory);
         _exe = Path.Combine(_directory, "Postman.exe");
         File.WriteAllBytes(_exe, []);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(_exe, File.GetUnixFileMode(_exe) | UnixFileMode.UserExecute); // Linux : exécutable requis
     }
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);

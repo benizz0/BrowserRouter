@@ -93,8 +93,8 @@ public class PlatformTests
         }
     }
 
-    [NonWindowsFact]
-    public void NonWindows_NoCaller_NoBrowserLocation()
+    [UnsupportedOsFact]
+    public void UnsupportedOs_NoCaller_NoBrowserLocation()
     {
         Assert.Null(ParentProcessResolver.GetParent(Environment.ProcessId));
         Assert.Empty(ParentProcessResolver.GetChain(Environment.ProcessId));

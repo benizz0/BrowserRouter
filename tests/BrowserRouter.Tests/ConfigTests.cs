@@ -46,7 +46,10 @@ public class ConfigTests
     [Fact]
     public void Parse_MissingIgnoredParents_UsesDefaults()
     {
-        Assert.Equal(new[] { "cmd.exe", "rundll32.exe", "explorer.exe" }, ConfigLoader.Parse("{}").IgnoredParents);
+        Assert.Equal(RouterConfig.DefaultIgnoredParents(), ConfigLoader.Parse("{}").IgnoredParents);
+        Assert.Equal(OperatingSystem.IsLinux() ? RouterConfig.LinuxIgnoredParents : RouterConfig.WindowsIgnoredParents,
+            ConfigLoader.Parse("{}").IgnoredParents);
+        Assert.Equal(new[] { "cmd.exe", "rundll32.exe", "explorer.exe" }, RouterConfig.WindowsIgnoredParents);
     }
 
     [Fact]
@@ -243,7 +246,8 @@ public class ConfigTests
             RouterConfig config = ConfigLoader.LoadOrCreate(dir);
 
             string written = File.ReadAllText(Path.Combine(dir, ConfigLoader.FileName));
-            Assert.Contains("// { \"process\": \"Postman.exe\"", written);
+            Assert.Contains("// { \"process\": \"", written); // modèle de l'OS courant (Postman.exe, postman)
+            Assert.Equal(ConfigLoader.DefaultTemplate(config.Browsers["chrome"].Path!, ConfigLoader.PlatformTemplateResourceName), written);
             Assert.Empty(config.Rules);
             Assert.False(string.IsNullOrEmpty(config.Browsers["chrome"].Path));
             Assert.Equal(config.Browsers["chrome"].Path, ConfigLoader.LoadOrCreate(dir).Browsers["chrome"].Path);

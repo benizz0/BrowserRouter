@@ -29,6 +29,7 @@
     <!-- Modèle de config.json écrit au premier lancement (ConfigLoader.DefaultTemplate) : embarqué dans l'exe,
          qui reste un fichier unique. Nom logique fixe, indépendant du dossier et du RootNamespace. -->
     <EmbeddedResource Include="config.template.json" LogicalName="BrowserRouter.config.template.json" />
+    <EmbeddedResource Include="config.template.linux.json" LogicalName="BrowserRouter.config.template.linux.json" />
   </ItemGroup>
 
 </Project>

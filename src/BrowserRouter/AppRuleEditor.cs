@@ -43,7 +43,7 @@ internal static class AppRuleEditor
     /// <exception cref="InvalidDataException">Structure inattendue (racine ou "rules" d'un autre type).</exception>
     public static string Apply(string json, string exePath, RouteTarget? target)
     {
-        var app = new ProcessInfo(0, Path.GetFileName(exePath), exePath);
+        var app = new ProcessInfo(0, RuleEngine.ImageName(exePath), exePath);
         string newline = json.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         byte[] bytes = Encoding.UTF8.GetBytes(json);
         Layout layout = Scan(bytes);

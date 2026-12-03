@@ -94,14 +94,15 @@ internal static class RuleEngine
 
     /// <summary>
     /// "Postman.exe" / "postman" : comparé au nom d'image.
-    /// "C:\...\Postman.exe" : comparé au chemin complet. Toujours insensible à la casse.
+    /// "C:\...\Postman.exe", "/opt/Postman/Postman" : comparé au chemin complet ("/" et "\" équivalents).
+    /// Toujours insensible à la casse.
     /// </summary>
     public static bool MatchesProcess(string pattern, ProcessInfo process)
     {
         pattern = pattern.Trim();
         if (pattern.Contains('\\') || pattern.Contains('/'))
             return process.Path is not null
-                && string.Equals(pattern.Replace('/', '\\'), process.Path, StringComparison.OrdinalIgnoreCase);
+                && string.Equals(pattern.Replace('/', '\\'), process.Path.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase);
 
         if (string.Equals(pattern, process.Name, StringComparison.OrdinalIgnoreCase))
             return true;
@@ -109,6 +110,12 @@ internal static class RuleEngine
         return !Path.HasExtension(pattern)
             && string.Equals(pattern, Path.GetFileNameWithoutExtension(process.Name), StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// Nom d'image d'un chemin d'exe, "/" et "\" étant des séparateurs quel que soit l'OS (comme dans
+    /// MatchesProcess) : une même config donne la même règle partout.
+    /// </summary>
+    public static string ImageName(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

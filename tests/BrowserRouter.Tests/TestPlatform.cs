@@ -20,6 +20,26 @@ public sealed class WindowsTheoryAttribute : TheoryAttribute
     }
 }
 
+/// <summary>Test Linux seulement (/proc, droits d'exécution) : ignoré sur les autres OS.</summary>
+public sealed class LinuxFactAttribute : FactAttribute
+{
+    public LinuxFactAttribute()
+    {
+        if (!OperatingSystem.IsLinux())
+            Skip = "Linux seulement.";
+    }
+}
+
+/// <summary>OS sans implémentation (ni Windows ni Linux, ex. macOS avant l'étape 7) : ignoré sinon.</summary>
+public sealed class UnsupportedOsFactAttribute : FactAttribute
+{
+    public UnsupportedOsFactAttribute()
+    {
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
+            Skip = "OS sans implémentation seulement.";
+    }
+}
+
 /// <summary>Test du comportement hors Windows (commandes non prises en charge…) : ignoré sous Windows.</summary>
 public sealed class NonWindowsFactAttribute : FactAttribute
 {

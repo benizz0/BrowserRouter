@@ -152,7 +152,7 @@ internal static class ModernContextMenu
     /// </summary>
     public static RouteTarget? CurrentTarget(RouterConfig config, string exePath)
     {
-        var app = new ProcessInfo(0, Path.GetFileName(exePath), exePath);
+        var app = new ProcessInfo(0, RuleEngine.ImageName(exePath), exePath);
         foreach (Rule rule in config.Rules)
         {
             if (string.IsNullOrWhiteSpace(rule.Process) || !string.IsNullOrWhiteSpace(rule.UrlContains)

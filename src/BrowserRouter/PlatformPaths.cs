@@ -2,8 +2,8 @@ namespace BrowserRouter;
 
 /// <summary>
 /// Emplacements propres à l'OS : dossier de config.json, installation des navigateurs, dossiers de profils.
-/// Le reste du routeur ne passe que par ces points d'entrée. Implémentation Windows : PlatformPaths.Windows.cs ;
-/// ailleurs, aucun emplacement connu pour l'instant (Linux : étape 6b, macOS : 7b).
+/// Le reste du routeur ne passe que par ces points d'entrée. Implémentations : PlatformPaths.Windows.cs,
+/// PlatformPaths.Linux.cs ; ailleurs, aucun emplacement connu pour l'instant (macOS : étape 7b).
 /// </summary>
 internal static partial class PlatformPaths
 {
@@ -24,6 +24,8 @@ internal static partial class PlatformPaths
     {
         if (OperatingSystem.IsWindows())
             return WindowsBrowserCandidates(builtInName);
+        if (OperatingSystem.IsLinux())
+            return LinuxBrowserCandidates(builtInName, LinuxEnvironment.Current);
         return [];
     }
 
@@ -32,6 +34,8 @@ internal static partial class PlatformPaths
     {
         if (OperatingSystem.IsWindows())
             return WindowsBrowserInstallCandidates(builtInName);
+        if (OperatingSystem.IsLinux())
+            return LinuxBrowserInstallCandidates(builtInName, LinuxEnvironment.Current);
         return [];
     }
 
@@ -40,6 +44,8 @@ internal static partial class PlatformPaths
     {
         if (OperatingSystem.IsWindows())
             return WindowsChromiumUserDataDirectory(builtInName);
+        if (OperatingSystem.IsLinux())
+            return LinuxChromiumUserDataDirectory(builtInName, LinuxEnvironment.Current, Directory.Exists);
         return null;
     }
 
@@ -50,6 +56,8 @@ internal static partial class PlatformPaths
         {
             if (OperatingSystem.IsWindows())
                 return WindowsFirefoxDirectory;
+            if (OperatingSystem.IsLinux())
+                return LinuxFirefoxDirectory(LinuxEnvironment.Current, Directory.Exists);
             return null;
         }
     }

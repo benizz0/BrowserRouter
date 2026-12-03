@@ -31,10 +31,10 @@ jobs:
           - os: windows-latest
             name: Build & tests (Windows)
             test: true
-          # Linux : build seulement pour l'instant (code Windows gardé par CA1416) ; les tests arrivent avec 6b.
+          # Linux : build et tests (code Windows gardé par CA1416, tests Windows ignorés par [WindowsFact]).
           - os: ubuntu-latest
-            name: Build (Linux)
-            test: false
+            name: Build & tests (Linux)
+            test: true
     steps:
       - uses: actions/checkout@v4
 
@@ -60,6 +60,6 @@ jobs:
         if: always() && matrix.test
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
+          name: test-results-${{ matrix.os }}
           path: TestResults/*.trx
           if-no-files-found: ignore

@@ -11,7 +11,7 @@ public class ChromeLauncherTests
 
         Assert.Equal(new[] { "--profile-directory=Profile 2", "--single-argument", "https://example.com/?a=1&b=2" }, startInfo.ArgumentList);
         Assert.False(startInfo.UseShellExecute);
-        Assert.Equal(@"C:\Chrome", startInfo.WorkingDirectory);
+        Assert.Equal(Path.GetDirectoryName(Chrome), startInfo.WorkingDirectory); // C:\Chrome sous Windows
     }
 
     [Fact]
