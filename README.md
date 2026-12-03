@@ -15,7 +15,7 @@ Postman.exe ──ShellExecute──▶ browserrouter "https://…" ──▶ ch
 - **Règles par application** (`process` : nom d'exe ou chemin complet) et/ou **par URL** (`urlContains`), combinables. La première règle qui correspond l'emporte.
 - **Plusieurs navigateurs** : Chrome, Edge, Brave, Firefox, et tout dérivé de Chromium (Vivaldi, Chromium…) déclaré par son chemin. Le chemin de chaque navigateur est détecté automatiquement.
 - **Cible par règle, toute facultative** : navigateur, profil, navigation privée. Une cible **par défaut** s'applique quand aucune règle ne correspond.
-- **Remontée des parents** (4 niveaux) avec une liste de processus intermédiaires à ignorer (`cmd.exe`, `rundll32.exe`…).
+- **Remontée des parents** (4 niveaux sous Windows, 6 sous Linux) avec une liste de processus intermédiaires à ignorer (`cmd.exe`, `rundll32.exe`… ; `xdg-open`, `gio`, `sh`… sous Linux).
 - **Aucune trace** : rien n'est écrit sur disque à chaque clic, rien n'est envoyé sur le réseau.
 - **Rapide** : exe natif de 3 Mo (Native AOT), environ 30 ms par clic.
 - **Commandes** pour l'installer et le régler : `--register`, `--list-profiles`, `--config`, `--test` (simulation d'une décision), `--set-app` (règle d'une application, sans perdre les commentaires de `config.json`).
@@ -23,7 +23,7 @@ Postman.exe ──ShellExecute──▶ browserrouter "https://…" ──▶ ch
 - **Menu contextuel moderne (Windows 11)** : entrée BrowserRouter au premier niveau du menu, avec la cible actuelle de l'application cochée (`install.ps1 -AllUsers -ModernContextMenu`).
 - **Un clic n'est jamais perdu** : si le navigateur demandé est inconnu ou ne démarre pas, BrowserRouter se replie sur la cible par défaut, puis sur Chrome sans profil.
 
-Windows 10/11 x64.
+Windows 10/11 x64. **Linux x64 (en cours) :** routage des liens, voir [Linux](#linux) ; l'enregistrement comme navigateur par défaut arrive à l'étape suivante.
 
 ## Démarrage rapide
 
@@ -58,9 +58,28 @@ build\install.ps1 -AllUsers
 
 **Pourquoi l'admin :** Windows 11 24H2+ n'affiche dans Paramètres > Applications par défaut que les navigateurs enregistrés au niveau machine. Sans droits admin, `build\install.ps1` (sans `-AllUsers`) fait une installation par utilisateur (`%LOCALAPPDATA%\Programs\BrowserRouter`, PATH utilisateur, clés HKCU). Elle fonctionne, mais BrowserRouter ne pourra pas être choisi dans Paramètres sur ces versions de Windows.
 
+## Linux
+
+Étape en cours du portage (issue « Support Linux et macOS ») : `browserrouter <url>` lancé à la main applique les règles et ouvre le bon navigateur, au bon profil. L'enregistrement comme navigateur par défaut (fichier `.desktop`, `install.sh`) vient ensuite.
+
+```bash
+dotnet publish src/BrowserRouter/BrowserRouter.csproj -c Release -r linux-x64 -p:PublishAot=true -o publish/aot
+publish/aot/browserrouter --test "https://example.com"   # appelant, règle, commande, sans lancer le navigateur
+publish/aot/browserrouter "https://example.com"          # routage réel
+```
+
+Native AOT sous Linux demande `clang` et `zlib1g-dev` (Debian / Ubuntu). L'exe fait 3,9 Mo et `--test` prend environ 3 ms (WSL 2, Debian).
+
+- **Configuration :** `$XDG_CONFIG_HOME/BrowserRouter/config.json` (`~/.config/BrowserRouter/config.json` par défaut). Même format que sous Windows ; le modèle écrit au premier lancement a des exemples Linux (`"process": "code"`, chemins `/opt/...`).
+- **Appelant :** lu dans `/proc/<pid>/stat` (PID parent) et `/proc/<pid>/exe` (chemin ; nom = fin du chemin, à défaut `/proc/<pid>/comm`). `process` et `ignoredParents` acceptent le nom de l'exécutable (`code`), son chemin complet (`/usr/share/code/code`) ou le nom de commande (`comm`) : un script lancé par son shebang, comme `xdg-open`, a pour image son interpréteur (`dash`) et `--test` l'affiche `dash[xdg-open]`.
+- **`ignoredParents` par défaut :** `xdg-open`, `gio`, `gio-launch-desktop`, `kde-open`, `kde-open5`, `kioclient5`, `exo-open`, `sh`, `dash`, `bash` : un clic passe en général par application → `xdg-open` (script `sh`) → `gio` / `kde-open` / `exo-open` → `browserrouter`. La remontée va jusqu'à 6 parents.
+- **Navigateurs :** `path` déclaré, puis `PATH` (`google-chrome`, `google-chrome-stable` ; `microsoft-edge`, `microsoft-edge-stable` ; `brave-browser`, `brave` ; `firefox`), puis `/opt/google/chrome/chrome`, `/opt/microsoft/msedge/msedge`, `/opt/brave.com/brave/brave`, `/usr/bin/firefox`, `/snap/bin/firefox`, puis les lanceurs Flatpak (`/var/lib/flatpak/exports/bin/<id>`, `~/.local/share/flatpak/exports/bin/<id>`). Seul un fichier exécutable compte (un lien cassé est ignoré). Le navigateur est lancé directement (jamais `xdg-open <url>`, qui reviendrait au routeur), sans attendre sa fin. Mêmes arguments que sous Windows.
+- **Profils (`--list-profiles`) :** `~/.config/google-chrome`, `~/.config/microsoft-edge`, `~/.config/BraveSoftware/Brave-Browser` (Flatpak : `~/.var/app/<id>/config/…`) ; Firefox : `~/.mozilla/firefox`, sinon `~/.config/mozilla/firefox`, Snap (`~/snap/firefox/common/.mozilla/firefox`) ou Flatpak.
+- **Commandes :** `--test`, `--list-profiles`, `--set-app` (chemin d'un fichier exécutable ; un lien vers un binaire est remplacé par sa cible, dont le nom est celui du processus) et `--help` écrivent sur stdout / stderr. `--config` ouvre le fichier avec `xdg-open config.json` (un fichier, pas une URL). `--register` et les menus contextuels répondent « Windows seulement pour l'instant ».
+
 ## Configuration
 
-`%APPDATA%\BrowserRouter\config.json`. Les commentaires `//` et les virgules finales sont acceptés :
+`%APPDATA%\BrowserRouter\config.json` (Linux : [`~/.config/BrowserRouter/config.json`](#linux)). Les commentaires `//` et les virgules finales sont acceptés :
 
 ```jsonc
 {
@@ -112,15 +131,15 @@ Une règle et `default` ont les mêmes champs de cible, **tous facultatifs** :
 
 ### Autres réglages
 
-- **Appelant :** le routeur remonte jusqu'à 4 parents, du plus proche au plus lointain. L'appelant est le premier qui ne figure pas dans `ignoredParents`. Exemple : dans `Postman.exe → cmd.exe → browserrouter.exe`, l'appelant est `Postman.exe`.
-- **`ignoredParents` :** processus intermédiaires à sauter, avec la même syntaxe que `process`. Si la clé est absente, la liste par défaut est `cmd.exe`, `rundll32.exe`, `explorer.exe`. Si une app passe par un helper (`node.exe`, `python.exe`…), ajouter ce helper ici. `[]` désactive la liste.
+- **Appelant :** le routeur remonte jusqu'à 4 parents (6 sous Linux), du plus proche au plus lointain. L'appelant est le premier qui ne figure pas dans `ignoredParents`. Exemple : dans `Postman.exe → cmd.exe → browserrouter.exe`, l'appelant est `Postman.exe`.
+- **`ignoredParents` :** processus intermédiaires à sauter, avec la même syntaxe que `process`. Si la clé est absente, la liste par défaut est `cmd.exe`, `rundll32.exe`, `explorer.exe` (Linux : [voir ci-dessus](#linux)). Si une app passe par un helper (`node.exe`, `python.exe`…), ajouter ce helper ici. `[]` désactive la liste.
 - **Priorité :** la première règle qui correspond l'emporte, dans l'ordre du fichier.
 - **`process` :** nom d'exe (`Postman.exe` ou `Postman`) ou chemin complet, insensible à la casse. Comparé à l'appelant uniquement.
 - **`urlContains` :** sous-chaîne de l'URL complète, insensible à la casse. Une règle `urlContains` seule s'applique quel que soit l'appelant.
 - **`process` + `urlContains` dans une même règle :** les deux doivent correspondre. Une règle sans aucune des deux conditions est ignorée.
 - **Aucune règle ne correspond :** cible `default`.
 - **Navigateur inconnu dans une règle :** repli sur la cible `default`. `browserrouter --test` le signale.
-- **Chemin des navigateurs :** `path` s'il existe. Sinon, le chemin enregistré par l'installeur du navigateur (`App Paths`), puis Program Files et `%LOCALAPPDATA%`.
+- **Chemin des navigateurs :** `path` s'il existe. Sinon, le chemin enregistré par l'installeur du navigateur (`App Paths`), puis Program Files et `%LOCALAPPDATA%` (Linux : `PATH`, `/opt`, Flatpak).
 - **Lien non `http(s)` :** il s'ouvre dans le navigateur par défaut, sans profil ni navigation privée. Firefox n'a pas d'équivalent de `--single-argument` : seules les URL `http(s)` lui sont transmises.
 - **Éditeur :** les éditeurs en mode JSON strict signalent les commentaires comme des erreurs. Le fichier reste valide pour BrowserRouter. Dans VS Code : `"files.associations": { "**/BrowserRouter/config.json": "jsonc" }`.
 
@@ -132,8 +151,8 @@ Une règle et `default` ont les mêmes champs de cible, **tous facultatifs** :
 | `--register [--machine]` | enregistre BrowserRouter comme navigateur pour `http`/`https` : ProgID `BrowserRouterURL`, `Software\Clients\StartMenuInternet\BrowserRouter`, `RegisteredApplications`. Dans HKCU par défaut, dans HKLM avec `--machine` (administrateur). Ouvre ensuite les paramètres si BrowserRouter n'est pas encore le navigateur par défaut |
 | `--unregister [--machine]` | supprime uniquement ces clés, dans la même ruche |
 | `--list-profiles [<navigateur>\|<chemin>]` | profils d'un navigateur : `chrome`, `edge` ou `brave` (dossier, nom affiché, email, lus dans `Local State`), ou `firefox` (nom et dossier, lus dans `profiles.ini`). Sans argument : le navigateur de `default`. Accepte aussi un dossier `User Data`, un fichier `Local State` ou un fichier `profiles.ini` |
-| `--config` | ouvre `config.json` avec l'application associée aux `.json` (« Ouvrir avec » sinon). Crée le modèle commenté s'il manque et indique si le JSON est valide |
-| `--set-app "<exe\|lnk>" <navigateur> [--profile <p>] [--incognito]` | crée ou modifie la règle de cette application : la première règle `process` qui lui correspond **sans** `urlContains` est mise à jour sur place, sinon `{ "process": "App.exe", ... }` est ajoutée à la fin de `rules`. Accepte un `.exe` ou un raccourci `.lnk` vers un `.exe`. Seul le texte de la règle change : commentaires, mise en forme et autres règles sont conservés, et l'écriture est atomique. Rien n'est affiché en cas de succès |
+| `--config` | ouvre `config.json` avec l'application associée aux `.json` (« Ouvrir avec » sinon ; Linux : `xdg-open`). Crée le modèle commenté s'il manque et indique si le JSON est valide |
+| `--set-app "<exe\|lnk>" <navigateur> [--profile <p>] [--incognito]` | crée ou modifie la règle de cette application : la première règle `process` qui lui correspond **sans** `urlContains` est mise à jour sur place, sinon `{ "process": "App.exe", ... }` est ajoutée à la fin de `rules`. Accepte un `.exe` ou un raccourci `.lnk` vers un `.exe` (Linux : un fichier exécutable). Seul le texte de la règle change : commentaires, mise en forme et autres règles sont conservés, et l'écriture est atomique. Rien n'est affiché en cas de succès |
 | `--set-app "<exe\|lnk>" --none` | supprime cette règle. Les règles `process` + `urlContains` ne sont jamais touchées |
 | `--add-context-menu` | crée ou rafraîchit le menu « BrowserRouter » du clic droit sur les `.exe` et `.lnk` (HKCU, sans admin). Voir [Menu contextuel](#menu-contextuel) |
 | `--remove-context-menu` | supprime ce menu. `--unregister` le supprime aussi |
@@ -221,9 +240,9 @@ simulation\New-Sandbox.ps1 -Template Basic -Build -Launch   # tests de bout en b
 simulation\New-Sandbox.ps1 -Template Modern -Build -Launch  # menu contextuel moderne (package + DLL)
 ```
 
-- **Tests :** unitaires xUnit, plus des tests d'intégration Win32 (chaîne des parents, registre dans une clé de test isolée).
+- **Tests :** unitaires xUnit, plus des tests d'intégration Win32 (chaîne des parents, registre dans une clé de test isolée) et Linux (`/proc`, droits d'exécution). `[WindowsFact]` / `[LinuxFact]` ignorent un test sur les autres OS.
 - **Simulation :** Windows Sandbox jetable, sans toucher à la machine hôte. Le scénario `Basic` (hors ligne, faux Chrome) vérifie le routage de bout en bout, l'injection de flags et l'absence de fichier écrit. Le scénario `Chrome` installe un vrai Chrome pour des tests manuels. Le scénario `Modern` installe le menu contextuel moderne et vérifie la coche et `--set-app` dans le menu construit par le shell. Détails : [simulation/README.md](simulation/README.md).
-- **Intégration continue :** [GitHub Actions](.github/workflows/ci.yml), sur Windows, à chaque push sur `main` et pour chaque PR vers `main`. Build Release sans aucun avertissement accepté (`-warnaserror`), tests unitaires et d'intégration, résultats `.trx` en artefact. La CI est réservée aux tests : la publication se fait en local avec `build\publish.ps1`.
+- **Intégration continue :** [GitHub Actions](.github/workflows/ci.yml), sur Windows et Linux (Ubuntu), à chaque push sur `main` et pour chaque PR vers `main`. Build Release sans aucun avertissement accepté (`-warnaserror`), tests unitaires et d'intégration, résultats `.trx` en artefact. La CI est réservée aux tests : la publication se fait en local avec `build\publish.ps1`.
 - **Guide pour agents de code :** [AGENTS.md](AGENTS.md) (contraintes et invariants de sécurité).
 
 ### Variantes de publication
@@ -244,7 +263,7 @@ Les temps sont ceux de `browserrouter --test <url>`, soit le travail d'un clic s
 ### Structure
 
 ```
-src/BrowserRouter/        browserrouter.exe (WinExe, net8.0 ; code Windows dans *.Windows.cs et classes [SupportedOSPlatform("windows")])
+src/BrowserRouter/        browserrouter.exe (WinExe, net8.0 ; code Windows dans *.Windows.cs et classes [SupportedOSPlatform("windows")], Linux dans *.Linux.cs)
   Program.cs              point d'entrée : commande ou routage
   Commands                --register, --unregister, --list-profiles, --config, --set-app, --add-[modern-]context-menu, --test, --help
   AppRuleEditor           --set-app : modifie une règle dans le texte de config.json (commentaires conservés)
@@ -252,16 +271,16 @@ src/BrowserRouter/        browserrouter.exe (WinExe, net8.0 ; code Windows dans 
   ModernContextMenu       --add-modern-context-menu : liste du menu moderne (HKCU), coche, arguments de --set-app
   ShellLink               cible d'un raccourci .lnk (format MS-SHLLINK, sans COM)
   ConsoleOutput           sortie des commandes (pipe, console parente ou boîte de dialogue ; stdout/stderr hors Windows)
-  PlatformPaths           emplacements propres à l'OS : dossier de config, navigateurs (App Paths, Program Files), profils
+  PlatformPaths           emplacements propres à l'OS : dossier de config, navigateurs (App Paths, Program Files ; PATH, /opt, Flatpak), profils
   Registration            clés HKCU / HKLM, lecture seule du choix par défaut
   ChromeProfiles          lecture de Local State
-  ParentProcessResolver   chaîne des parents (NtQueryInformationProcess, repli Toolhelp32)
+  ParentProcessResolver   chaîne des parents (NtQueryInformationProcess, repli Toolhelp32 ; Linux : /proc)
   RuleEngine              appelant (ignoredParents) + choix du profil
   Browsers                navigateurs connus/déclarés, chemins, ligne de commande par type, replis
   ChromeLauncher          ligne de commande Chrome / Edge (--single-argument)
   FirefoxProfiles         lecture de profiles.ini
   Config                  chargement de config.json + System.Text.Json source-generated
-  config.template.json    modèle commenté écrit au premier lancement (ressource embarquée)
+  config.template.json    modèle commenté écrit au premier lancement (ressource embarquée ; Linux : config.template.linux.json)
   NativeMethods           P/Invoke (LibraryImport)
 src/BrowserRouter.Shell/  BrowserRouter.Shell.dll : DLL COM du menu moderne (IExplorerCommand, Native AOT)
   AppxManifest.xml        package d'identité (sparse package) : menu des .exe / .lnk + serveur COM
@@ -287,6 +306,10 @@ simulation/               Windows Sandbox : templates .wsb, scripts, scénarios,
 - **Parent déjà terminé :** si un intermédiaire (`cmd.exe /c start …`) s'est fermé avant la lecture, la chaîne s'arrête là. Le routeur retombe alors sur `urlContains` ou sur `defaultProfile`.
 - **Lancement indirect :** si l'app délègue l'ouverture à un processus déjà lancé (`explorer.exe`, service de mise à jour), le vrai appelant est invisible.
 - **Windows 11 24H2+ :** un navigateur enregistré seulement dans HKCU n'apparaît pas dans Paramètres > Applications par défaut, même si le shell le reconnaît. D'où `install.ps1 -AllUsers`. Même constat ailleurs : [LibrePhotos #3070](https://github.com/LibrePhotos/librephotos/pull/3070).
+
+- **Linux, Flatpak et Snap :** ces applications ouvrent les liens par `xdg-desktop-portal` ou `snapd`. L'appelant réel est perdu : seules les règles `urlContains` s'appliquent à elles.
+- **Linux, intermédiaire déjà terminé :** si `gio` ou `xdg-open` se ferme avant la lecture de `/proc`, le noyau rattache `browserrouter` à `systemd --user` ou à `init` : l'appelant est perdu pour ce clic.
+- **Linux, applications interprétées :** une application en Python, Java… a pour nom celui de l'interpréteur (`python3`, `java`). Utiliser une règle `urlContains`, ou le chemin complet si l'interpréteur lui est propre.
 
 - **Menu contextuel classique sans case cochée :** une entrée statique est la même pour tous les `.exe`, elle ne peut pas montrer la cible actuelle d'une application. Le menu moderne (Windows 11) la coche ; sinon `browserrouter --test` ou `config.json` la donnent.
 

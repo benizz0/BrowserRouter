@@ -29,7 +29,7 @@ internal static class Commands
         BrowserRouter : ouvre chaque lien dans le profil Chrome de l'application appelante.
 
         Usage :
-          browserrouter "<url>"                      route l'URL (appelé par Windows)
+          browserrouter "<url>"                      route l'URL (appelé par le système)
           browserrouter --register [--machine]       enregistre BrowserRouter comme navigateur
                                                   (HKCU ; --machine : HKLM, admin, requis pour
                                                   apparaître dans Paramètres sur Windows 11 24H2+)
@@ -42,6 +42,7 @@ internal static class Commands
           browserrouter --config                     ouvre config.json avec l'application associée aux .json
           browserrouter --set-app "<exe|lnk>" <navigateur> [--profile <p>] [--incognito]
                                                   crée ou modifie la règle de cette application
+                                                  (Linux : chemin de l'exécutable)
           browserrouter --set-app "<exe|lnk>" --none  supprime cette règle
           browserrouter --add-context-menu           crée ou rafraîchit le menu « BrowserRouter » du clic droit
                                                   sur les .exe et .lnk (HKCU)
@@ -270,15 +271,39 @@ internal static class Commands
     }
 
     /// <summary>
-    /// Ouvre config.json avec l'application associée aux .json (Windows seulement pour l'instant ;
+    /// Ouvre config.json avec l'application associée aux .json (Windows : shell ; Linux : xdg-open ;
     /// ailleurs, seul le chemin est affiché).
     /// </summary>
     private static CommandResult OpenConfig()
     {
         string path = EnsureConfigFile(ConfigLoader.DefaultDirectory);
+        string state = DescribeConfigState(path);
         if (OperatingSystem.IsWindows())
             OpenWithShell(path);
-        return new CommandResult(0, $"Config : {path}{Environment.NewLine}{DescribeConfigState(path)}");
+        else if (OperatingSystem.IsLinux() && !OpenWithXdgOpen(path))
+            state += $"{Environment.NewLine}xdg-open introuvable : ouvrir ce fichier avec un éditeur de texte.";
+        return new CommandResult(0, $"Config : {path}{Environment.NewLine}{state}");
+    }
+
+    /// <summary>
+    /// xdg-open sur le FICHIER config.json, jamais sur une URL (le routeur est le navigateur par défaut : une URL
+    /// reviendrait ici). Application associée aux .json, jamais d'éditeur imposé. Lancé sans attendre sa fin.
+    /// </summary>
+    /// <returns>false si xdg-open est introuvable.</returns>
+    [SupportedOSPlatform("linux")]
+    private static bool OpenWithXdgOpen(string path)
+    {
+        var startInfo = new ProcessStartInfo("xdg-open") { UseShellExecute = false };
+        startInfo.ArgumentList.Add(Path.GetFullPath(path)); // absolu : commence par "/", jamais pris pour une option
+        try
+        {
+            Process.Start(startInfo)?.Dispose();
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -473,13 +498,22 @@ internal static class Commands
         return new CommandResult(0, "");
     }
 
-    /// <summary>Chemin complet de l'exe : le fichier lui-même, ou la cible d'un raccourci .lnk.</summary>
+    /// <summary>
+    /// Chemin complet de l'exe : le fichier lui-même, ou la cible d'un raccourci .lnk.
+    /// Linux : un fichier exécutable, quel que soit son nom (les .desktop viendront avec l'étape 6d).
+    /// </summary>
     /// <exception cref="IOException">Fichier absent, raccourci illisible ou cible qui n'est pas un .exe.</exception>
     public static string ResolveApplication(string path)
     {
         path = Path.GetFullPath(path.Trim().Trim('"'));
         if (!File.Exists(path))
             throw new FileNotFoundException($"Fichier introuvable : {path}");
+        if (OperatingSystem.IsLinux())
+        {
+            if (!PlatformPaths.IsLinuxExecutable(path))
+                throw new IOException($"Attendu : un fichier exécutable ({path}).");
+            return ResolveLinuxBinary(path);
+        }
 
         string extension = Path.GetExtension(path);
         if (extension.Equals(".exe", StringComparison.OrdinalIgnoreCase))
@@ -495,6 +529,32 @@ internal static class Commands
         if (!Path.GetExtension(target).Equals(".exe", StringComparison.OrdinalIgnoreCase))
             throw new IOException($"La cible de ce raccourci n'est pas un .exe : {target}");
         return target;
+    }
+
+    /// <summary>
+    /// Lien symbolique vers un binaire ELF (/usr/bin/zeditor → /usr/lib/zed/zed) : la cible, dont le nom est celui
+    /// que montre /proc/&lt;pid&gt;/exe. Vers un script (/usr/bin/firefox → firefox.sh), le lien est gardé : le
+    /// script lance un binaire qui porte en général le nom du lien.
+    /// </summary>
+    [SupportedOSPlatform("linux")]
+    internal static string ResolveLinuxBinary(string path)
+    {
+        try
+        {
+            if (File.ResolveLinkTarget(path, returnFinalTarget: true) is not FileSystemInfo target)
+                return path;
+            Span<byte> magic = stackalloc byte[4];
+            using (FileStream stream = File.OpenRead(target.FullName))
+            {
+                if (stream.ReadAtLeast(magic, 4, throwOnEndOfStream: false) < 4)
+                    return path;
+            }
+            return magic[0] == 0x7F && magic[1..].SequenceEqual("ELF"u8) ? target.FullName : path; // en-tête ELF
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return path;
+        }
     }
 
     /// <summary>
@@ -566,7 +626,7 @@ internal static class Commands
             .AppendLine($"Privée   : {(plan.Incognito ? $"oui ({privateFlag})" : "non")}")
             .Append($"Commande : {FormatCommandLine(startInfo)}");
         if (!File.Exists(plan.Browser.Path))
-            text.Append($"  ({Path.GetFileName(plan.Browser.Path)} introuvable)");
+            text.Append($"  ({RuleEngine.ImageName(plan.Browser.Path)} introuvable)");
         return text.ToString();
     }
 

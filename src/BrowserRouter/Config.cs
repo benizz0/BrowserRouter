@@ -26,7 +26,20 @@ internal sealed class RouterConfig
     /// Processus "intermédiaires" sautés en remontant la chaîne des parents.
     /// L'appelant retenu est le premier ancêtre qui n'est pas dans cette liste.
     /// </summary>
-    public List<string> IgnoredParents { get; set; } = ["cmd.exe", "rundll32.exe", "explorer.exe"];
+    public List<string> IgnoredParents { get; set; } = DefaultIgnoredParents();
+
+    /// <summary>Intermédiaires usuels d'un clic sous Windows.</summary>
+    public static readonly string[] WindowsIgnoredParents = ["cmd.exe", "rundll32.exe", "explorer.exe"];
+
+    /// <summary>
+    /// Intermédiaires usuels d'un clic sous Linux : application → xdg-open (script sh) → gio / kde-open / exo-open
+    /// → browserrouter.
+    /// </summary>
+    public static readonly string[] LinuxIgnoredParents =
+        ["xdg-open", "gio", "gio-launch-desktop", "kde-open", "kde-open5", "kioclient5", "exo-open", "sh", "dash", "bash"];
+
+    /// <summary>Valeur quand "ignoredParents" est absent de config.json : la liste de l'OS courant.</summary>
+    public static List<string> DefaultIgnoredParents() => [.. OperatingSystem.IsLinux() ? LinuxIgnoredParents : WindowsIgnoredParents];
 
     public List<Rule> Rules { get; set; } = [];
 }
@@ -77,7 +90,7 @@ internal static class ConfigLoader
 {
     public const string FileName = "config.json";
 
-    /// <summary>%APPDATA%\BrowserRouter sous Windows (PlatformPaths.ConfigDirectory).</summary>
+    /// <summary>%APPDATA%\BrowserRouter sous Windows, $XDG_CONFIG_HOME/BrowserRouter sous Linux (PlatformPaths.ConfigDirectory).</summary>
     public static string DefaultDirectory => PlatformPaths.ConfigDirectory;
 
     public static RouterConfig Parse(string json)
@@ -108,7 +121,7 @@ internal static class ConfigLoader
         if (File.Exists(path))
             return Parse(File.ReadAllText(path));
 
-        string template = DefaultTemplate(ChromeLauncher.ResolveChromePath(null));
+        string template = DefaultTemplate(ChromeLauncher.ResolveChromePath(null), PlatformTemplateResourceName);
         RouterConfig config = Parse(template);
         try
         {
@@ -125,6 +138,13 @@ internal static class ConfigLoader
     /// <summary>Ressource embarquée du modèle (src/BrowserRouter/config.template.json, voir BrowserRouter.csproj).</summary>
     public const string TemplateResourceName = "BrowserRouter.config.template.json";
 
+    /// <summary>Modèle Linux (config.template.linux.json) : exemples et ignoredParents propres à Linux.</summary>
+    public const string LinuxTemplateResourceName = "BrowserRouter.config.template.linux.json";
+
+    /// <summary>Modèle écrit sur cet OS.</summary>
+    public static string PlatformTemplateResourceName =>
+        OperatingSystem.IsLinux() ? LinuxTemplateResourceName : TemplateResourceName;
+
     /// <summary>Marqueur du modèle remplacé par le chemin de Chrome détecté (déjà échappé pour JSON).</summary>
     public const string ChromePathPlaceholder = "{{chromePath}}";
 
@@ -134,17 +154,18 @@ internal static class ConfigLoader
     /// Chaque exemple commenté finit par une virgule et la dernière entrée active n'en a pas
     /// (ou la virgule finale est tolérée) : on peut décommenter n'importe quel sous-ensemble.
     /// </summary>
-    public static string DefaultTemplate(string chromePath)
+    /// <param name="resourceName">Modèle : Windows (par défaut) ou LinuxTemplateResourceName.</param>
+    public static string DefaultTemplate(string chromePath, string resourceName = TemplateResourceName)
     {
         string chrome = JsonEncodedText.Encode(chromePath, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString();
-        return ReadTemplate().Replace(ChromePathPlaceholder, chrome, StringComparison.Ordinal);
+        return ReadTemplate(resourceName).Replace(ChromePathPlaceholder, chrome, StringComparison.Ordinal);
     }
 
     /// <summary>Texte brut du modèle, lu seulement quand config.json manque (pas à chaque clic).</summary>
-    internal static string ReadTemplate()
+    internal static string ReadTemplate(string resourceName = TemplateResourceName)
     {
-        using Stream stream = typeof(ConfigLoader).Assembly.GetManifestResourceStream(TemplateResourceName)
-            ?? throw new InvalidOperationException($"Ressource {TemplateResourceName} absente de l'assembly.");
+        using Stream stream = typeof(ConfigLoader).Assembly.GetManifestResourceStream(resourceName)
+            ?? throw new InvalidOperationException($"Ressource {resourceName} absente de l'assembly.");
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return reader.ReadToEnd();
     }
