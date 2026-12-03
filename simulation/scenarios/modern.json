@@ -1,0 +1,45 @@
+{
+  "description": "Menu contextuel moderne de Windows 11 (prototype de l'étape 5c) : package d'identité non signé + DLL COM, liste écrite par --add-modern-context-menu, coche lue dans le menu construit par le shell, --set-app lancé par la DLL. Puis l'Explorateur s'ouvre sur C:\\SimLocal\\callers pour un contrôle visuel du menu moderne.",
+  "config": {
+    "browsers": {
+      "edge": { "path": "C:\\SimLocal\\fakechrome\\msedge.exe" },
+      "firefox": { "path": "C:\\SimLocal\\fakechrome\\firefox.exe" }
+    },
+    "default": { "browser": "chrome", "profile": "Default" },
+    "ignoredParents": ["cmd.exe", "rundll32.exe", "explorer.exe"],
+    "rules": [
+      { "process": "Postman.exe", "urlContains": "/admin", "browser": "firefox" },
+      { "process": "Postman.exe", "profile": "Profile 2" },
+      { "process": "code.exe", "browser": "edge", "incognito": true }
+    ]
+  },
+  "callers": ["Postman.exe", "code.exe", "Unknown.exe"],
+  "shortcuts": [{ "name": "Postman.lnk", "target": "Postman.exe" }],
+  "chromeProfiles": [
+    { "directory": "Default", "name": "Personne 1" },
+    { "directory": "Profile 2", "name": "Travail" }
+  ],
+  "firefoxProfiles": [
+    { "name": "perso", "default": true }
+  ],
+  "cases": [
+    { "name": "exe-profile-checked", "target": "Postman.exe", "expectChecked": "Chrome · Profile 2 (Travail)" },
+    { "name": "lnk-target-checked", "target": "Postman.lnk", "expectChecked": "Chrome · Profile 2 (Travail)" },
+    { "name": "exe-private-checked", "target": "code.exe", "expectChecked": "Edge · InPrivate" },
+    { "name": "exe-no-rule-checked", "target": "Unknown.exe", "expectChecked": "Aucune règle (cible par défaut)" },
+    {
+      "name": "invoke-sets-rule",
+      "target": "Unknown.exe",
+      "invoke": "Firefox · perso (par défaut)",
+      "expectRule": { "browser": "firefox", "profile": "perso", "incognito": false },
+      "expectChecked": "Firefox · perso (par défaut)"
+    },
+    {
+      "name": "invoke-none-removes-rule",
+      "target": "Unknown.exe",
+      "invoke": "Aucune règle (cible par défaut)",
+      "expectNoRule": true,
+      "expectChecked": "Aucune règle (cible par défaut)"
+    }
+  ]
+}

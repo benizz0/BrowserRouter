@@ -29,6 +29,15 @@ Une seule sandbox à la fois. Tout est effacé à la fermeture, sauf `results\`.
 |---|---|---|---|
 | `Basic` | coupé | faux (`SimHelper` renommé `chrome.exe`) | cas automatiques de `scenarios\basic.json`, PASS/FAIL |
 | `Chrome` | activé | vrai (MSI de `installers\`, sinon téléchargé) | tests manuels avec de vraies applications client (voir ci-dessous), fenêtre PowerShell avec commandes d'exemple |
+| `Modern` | coupé | faux | menu contextuel moderne de Windows 11 (voir ci-dessous) : package d'identité non signé + DLL COM, PASS/FAIL, puis Explorateur ouvert pour un contrôle visuel |
+
+### Menu contextuel moderne (template `Modern`)
+
+```powershell
+.\New-Sandbox.ps1 -Template Modern -Build -Launch   # build.ps1 -ModernContextMenu : DLL + .msix (SDK Windows requis)
+```
+
+`modern-menu.ps1` copie `browserrouter.exe`, `BrowserRouter.Shell.dll`, `BrowserRouter.Shell.msix` et `browserrouter.png` dans `C:\Program Files\BrowserRouter`, enregistre le package non signé (`Add-AppxPackage -AllowUnsigned -ExternalLocation` ; l'utilisateur de la sandbox est administrateur), lance `--add-modern-context-menu`, puis joue les cas de `scenarios\modern.json` dans le menu construit par le shell (`ShellMenu.cs`, qui voit aussi les verbes `IExplorerCommand` des packages) : entrée cochée (`expectChecked`), clic qui lance `--set-app` (`invoke`, `expectRule`, `expectNoRule`). Résultats : `report.txt`, `package.txt`, `modern-menu.txt`, `modern-menu-tree.txt` (`[x]` = coché), `config-after.json`. L'Explorateur s'ouvre ensuite sur `C:\SimLocal\callers` : clic droit sur `Postman.exe` pour voir le menu moderne.
 
 ### Applications client (template `Chrome`)
 

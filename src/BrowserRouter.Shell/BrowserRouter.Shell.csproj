@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- DLL COM chargée par explorer.exe (menu contextuel moderne de Windows 11), publiée en Native AOT
+         (build\publish.ps1 -ModernContextMenu) : DLL native sans runtime .NET à charger dans l'Explorateur. -->
+    <OutputType>Library</OutputType>
+    <AssemblyName>BrowserRouter.Shell</AssemblyName>
+    <RootNamespace>BrowserRouter.Shell</RootNamespace>
+    <Product>BrowserRouter</Product>
+    <AssemblyTitle>BrowserRouter Shell Extension</AssemblyTitle>
+    <Description>Menu contextuel moderne de Windows 11 pour BrowserRouter (IExplorerCommand).</Description>
+    <!-- Interfaces COM source-generated ([GeneratedComInterface]) + pointeurs de fonction. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Native AOT : DLL partagée qui exporte DllGetClassObject / DllCanUnloadNow. -->
+    <NativeLib>Shared</NativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BrowserRouter\BrowserRouter.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="AppxManifest.xml" CopyToOutputDirectory="Never" />
+    <!-- LNK4104 : DllGetClassObject / DllCanUnloadNow devraient être PRIVATE dans le .def généré par
+         Native AOT ; sans effet sur une DLL COM chargée par CoCreateInstance (exports lus par nom). -->
+    <LinkerArg Include="/ignore:4104" />
+  </ItemGroup>
+
+</Project>

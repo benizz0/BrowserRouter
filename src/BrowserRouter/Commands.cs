@@ -15,6 +15,8 @@ internal enum Command
     SetApp,
     AddContextMenu,
     RemoveContextMenu,
+    AddModernContextMenu,
+    RemoveModernContextMenu,
 }
 
 internal sealed record CommandResult(int ExitCode, string Text);
@@ -43,6 +45,10 @@ internal static class Commands
           browserrouter --add-context-menu           crée ou rafraîchit le menu « BrowserRouter » du clic droit
                                                   sur les .exe et .lnk (HKCU)
           browserrouter --remove-context-menu        supprime ce menu
+          browserrouter --add-modern-context-menu    crée ou rafraîchit la liste du menu moderne de Windows 11
+                                                  (HKCU ; package installé par build\install.ps1
+                                                  -AllUsers -ModernContextMenu)
+          browserrouter --remove-modern-context-menu supprime cette liste
           browserrouter --help
 
         Depuis PowerShell, "| Out-Host" fait attendre la fin de la commande :
@@ -65,6 +71,8 @@ internal static class Commands
             "--set-app" => Command.SetApp,
             "--add-context-menu" => Command.AddContextMenu,
             "--remove-context-menu" => Command.RemoveContextMenu,
+            "--add-modern-context-menu" => Command.AddModernContextMenu,
+            "--remove-modern-context-menu" => Command.RemoveModernContextMenu,
             _ => null,
         };
     }
@@ -83,6 +91,8 @@ internal static class Commands
                 Command.SetApp => SetApp(args, ConfigLoader.DefaultDirectory),
                 Command.AddContextMenu => AddContextMenu(),
                 Command.RemoveContextMenu => RemoveContextMenu(),
+                Command.AddModernContextMenu => AddModernContextMenu(),
+                Command.RemoveModernContextMenu => RemoveModernContextMenu(),
                 Command.Help => new CommandResult(0, Usage),
                 _ => new CommandResult(2, Usage),
             };
@@ -149,9 +159,10 @@ internal static class Commands
 
     private static CommandResult Unregister(bool machine)
     {
-        bool hadMenu = ContextMenu.IsInstalled(Registry.CurrentUser);
+        bool hadMenu = ContextMenu.IsInstalled(Registry.CurrentUser) || ModernContextMenu.IsInstalled(Registry.CurrentUser);
         Registration.Unregister(machine ? Registry.LocalMachine : Registry.CurrentUser);
         ContextMenu.Remove(Registry.CurrentUser); // le menu est toujours dans HKCU, même après --register --machine
+        ModernContextMenu.Remove(Registry.CurrentUser);
         Registration.NotifyShell();
 
         var text = new StringBuilder().Append($"Enregistrement BrowserRouter supprimé ({(machine ? "HKLM" : "HKCU")}).");
@@ -299,6 +310,43 @@ internal static class Commands
         ContextMenu.Remove(Registry.CurrentUser);
         Registration.NotifyShell();
         return new CommandResult(0, "Menu contextuel BrowserRouter supprimé (HKCU).");
+    }
+
+    /// <summary>
+    /// --add-modern-context-menu : liste du menu moderne de Windows 11 dans HKCU, lue par BrowserRouter.Shell.dll
+    /// à chaque ouverture du menu. Le package d'identité qui déclare la DLL est installé par build\install.ps1.
+    /// </summary>
+    private static CommandResult AddModernContextMenu()
+    {
+        string exePath = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'exe introuvable.");
+        List<ContextMenuBrowser> browsers = ContextMenu.DiscoverBrowsers(TryLoadConfig());
+        List<ModernMenuEntry> entries = ModernContextMenu.BuildEntries(browsers);
+        ModernContextMenu.Install(Registry.CurrentUser, exePath, entries);
+
+        var text = new StringBuilder()
+            .AppendLine($"Menu contextuel moderne BrowserRouter : {entries.Count} entrée(s) (HKCU\\{ModernContextMenu.Key}).")
+            .AppendLine("Clic droit sur un .exe ou un raccourci .lnk, puis BrowserRouter : la cible actuelle est cochée.")
+            .AppendLine();
+        foreach (ContextMenuBrowser browser in browsers)
+            text.AppendLine($"  {ContextMenu.DisplayName(browser.Browser.Name)} : {browser.Profiles.Count} profil(s)");
+        string dll = Path.Combine(Path.GetDirectoryName(exePath)!, ModernContextMenu.ShellDllName);
+        if (!File.Exists(dll))
+        {
+            text.AppendLine()
+                .AppendLine($"Attention : {ModernContextMenu.ShellDllName} absent à côté de l'exe. Le menu n'apparaît qu'après")
+                .AppendLine("build\\install.ps1 -AllUsers -ModernContextMenu (DLL + package d'identité, une invite UAC).");
+        }
+        return new CommandResult(0, text.AppendLine()
+            .Append("Après l'ajout d'un profil ou d'un navigateur, relancer --add-modern-context-menu.")
+            .ToString());
+    }
+
+    private static CommandResult RemoveModernContextMenu()
+    {
+        ModernContextMenu.Remove(Registry.CurrentUser);
+        return new CommandResult(0,
+            "Liste du menu contextuel moderne supprimée (HKCU) : le menu n'apparaît plus." + Environment.NewLine +
+            "Le package d'identité reste installé : build\\install.ps1 -AllUsers -Uninstall le retire.");
     }
 
     /// <summary>Arguments de --set-app : chemin, puis navigateur [--profile p] [--incognito], ou --none.</summary>

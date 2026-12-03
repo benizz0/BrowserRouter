@@ -12,8 +12,15 @@
   Dans les deux cas, il reste à choisir BrowserRouter pour HTTP et HTTPS dans Paramètres
   (choix protégé par Windows, par utilisateur). La configuration (%APPDATA%\BrowserRouter)
   n'est jamais touchée.
+  -ModernContextMenu (avec -AllUsers, Windows 11) : menu contextuel moderne sur les .exe et .lnk.
+    Copie BrowserRouter.Shell.dll, BrowserRouter.Shell.msix et browserrouter.png à côté de l'exe,
+    enregistre le package d'identité non signé (Add-AppxPackage -AllowUnsigned -ExternalLocation,
+    partie administrateur), puis lance "browserrouter --add-modern-context-menu" (liste HKCU).
+    -AllUsers -Uninstall retire toujours ce package s'il est présent.
 .EXAMPLE
   build\install.ps1 -AllUsers
+.EXAMPLE
+  build\install.ps1 -AllUsers -ModernContextMenu
 .EXAMPLE
   build\install.ps1 -AllUsers -Uninstall
 #>
@@ -24,6 +31,7 @@ param(
     [string]$Source,
     [string]$InstallDir,
     [switch]$NoRegister,
+    [switch]$ModernContextMenu,
     # Interne : instance relancée avec élévation par -AllUsers.
     [switch]$Elevated
 )
@@ -36,6 +44,13 @@ $machineDir = Join-Path $env:ProgramFiles 'BrowserRouter'
 if (-not $InstallDir) { $InstallDir = if ($AllUsers) { $machineDir } else { $userDir } }
 $installedExe = Join-Path $InstallDir $exeName
 $elevatedLog = Join-Path $env:TEMP 'browserrouter-install-elevated.log'
+# Menu contextuel moderne : fichiers à côté de l'exe et nom du package (AppxManifest.xml de BrowserRouter.Shell).
+$shellFiles = @('BrowserRouter.Shell.dll', 'BrowserRouter.Shell.msix', 'browserrouter.png')
+$shellPackage = 'BrowserRouter.ContextMenu'
+
+if ($ModernContextMenu -and -not $AllUsers) {
+    throw '-ModernContextMenu demande -AllUsers : un package non signé ne s''enregistre qu''en administrateur.'
+}
 
 function Test-SameDirectory([string]$A, [string]$B) {
     return [string]::Equals($A.Trim().TrimEnd('\'), $B.Trim().TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
@@ -131,9 +146,66 @@ function Install-Files([string]$From, [string]$Directory, [string]$Scope) {
     else { Write-Host "Déjà dans le PATH ($Scope) : $Directory" }
 }
 
+# Appx (Add-AppxPackage…) n'est fiable que sous Windows PowerShell 5.1 : commande lancée dans powershell.exe.
+function Invoke-Appx([string]$Command) {
+    & "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "`$ErrorActionPreference = 'Stop'; $Command"
+    if ($LASTEXITCODE -ne 0) { throw "Commande Appx en échec (code $LASTEXITCODE) : $Command" }
+}
+
+# Package d'identité du menu moderne (partie administrateur). Même version déjà enregistrée pour ce compte = refus :
+# on la retire d'abord, pour ce compte seulement (les autres utilisateurs qui l'ont enregistrée gardent leur menu).
+function Register-ShellPackage([string]$Directory) {
+    Unregister-ShellPackage -CurrentUser
+    $msix = Join-Path $Directory 'BrowserRouter.Shell.msix'
+    Invoke-Appx "Add-AppxPackage -Path '$msix' -ExternalLocation '$Directory' -AllowUnsigned"
+    Write-Host "Package du menu contextuel moderne enregistré : $shellPackage"
+}
+
+# Désinstallation : tous les comptes (les fichiers du dossier d'installation disparaissent pour tout le monde).
+# -CurrentUser : compte qui exécute la partie administrateur seulement (rafraîchissement).
+function Unregister-ShellPackage([switch]$CurrentUser) {
+    $scope = if ($CurrentUser) { '' } else { ' -AllUsers' }
+    Invoke-Appx "Get-AppxPackage$scope -Name '$shellPackage' | ForEach-Object { Remove-AppxPackage -Package `$_.PackageFullName$scope; Write-Output ('Package retiré : ' + `$_.PackageFullName) }"
+}
+
+# La DLL du menu reste chargée dans explorer.exe (Native AOT : jamais déchargée) : un fichier verrouillé est
+# renommé (permis pour une DLL chargée) puis supprimé au prochain redémarrage.
+function Remove-LockedFile([string]$Path) {
+    try {
+        Remove-Item $Path -Force
+        return $true
+    }
+    catch {
+        $old = "$Path.$([guid]::NewGuid().ToString('N')).old"
+        Move-Item $Path $old -Force
+        if (-not ('BrowserRouterInstall.Files' -as [type])) {
+            Add-Type -Namespace BrowserRouterInstall -Name Files -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool MoveFileEx(string existing, string newName, int flags);
+'@
+        }
+        [void][BrowserRouterInstall.Files]::MoveFileEx($old, $null, 4) # MOVEFILE_DELAY_UNTIL_REBOOT
+        Write-Host "En cours d'utilisation par l'Explorateur, supprimé au prochain redémarrage : $Path"
+        return $false
+    }
+}
+
+function Install-ShellFiles([string]$From, [string]$Directory) {
+    foreach ($name in $shellFiles) {
+        $target = Join-Path $Directory $name
+        if (Test-Path $target) { [void](Remove-LockedFile $target) }
+        Copy-Item (Join-Path $From $name) $target -Force
+        Write-Host "Installé : $target"
+    }
+}
+
 function Remove-Files([string]$Directory, [string]$Scope) {
     $exe = Join-Path $Directory $exeName
     if (Test-Path $exe) { Remove-Item $exe -Force; Write-Host "Supprimé : $exe" }
+    foreach ($name in $shellFiles) {
+        $file = Join-Path $Directory $name
+        if ((Test-Path $file) -and (Remove-LockedFile $file)) { Write-Host "Supprimé : $file" }
+    }
     if ((Test-Path $Directory) -and -not (Get-ChildItem $Directory -Force)) { Remove-Item $Directory -Force }
     if (Update-PathEntry $Directory $Scope -Remove) { Write-Host "Retiré du PATH ($Scope) : $Directory" }
 }
@@ -145,10 +217,15 @@ if ($Elevated) {
     try {
         if ($Uninstall) {
             if (Test-Path $installedExe) { [void](Invoke-Router $installedExe @('--unregister', '--machine')) }
+            Unregister-ShellPackage
             Remove-Files $InstallDir 'Machine'
         }
         else {
             Install-Files $Source $InstallDir 'Machine'
+            if ($ModernContextMenu) {
+                Install-ShellFiles (Split-Path $Source -Parent) $InstallDir
+                Register-ShellPackage $InstallDir
+            }
             if (-not $NoRegister) {
                 $code = Invoke-Router $installedExe @('--register', '--machine')
                 if ($code -ne 0) { throw "--register --machine a renvoyé $code" }
@@ -169,10 +246,17 @@ if ($Elevated) {
 if (-not $Uninstall) {
     if (-not $Source) {
         $Source = Join-Path $root "publish\aot\$exeName"
-        if (-not (Test-Path $Source)) { & (Join-Path $PSScriptRoot 'publish.ps1') -Variant aot }
+        $missingShell = $ModernContextMenu -and @($shellFiles | Where-Object { -not (Test-Path (Join-Path $root "publish\aot\$_")) }).Count -gt 0
+        if (-not (Test-Path $Source) -or $missingShell) { & (Join-Path $PSScriptRoot 'publish.ps1') -Variant aot -ModernContextMenu:$ModernContextMenu }
     }
     if (-not (Test-Path $Source)) { throw "Exe introuvable : $Source" }
     $Source = (Resolve-Path $Source).Path
+    if ($ModernContextMenu) {
+        foreach ($name in $shellFiles) {
+            $file = Join-Path (Split-Path $Source -Parent) $name
+            if (-not (Test-Path $file)) { throw "Menu moderne : $file introuvable (build\publish.ps1 -ModernContextMenu)." }
+        }
+    }
 }
 
 if ($AllUsers) {
@@ -180,6 +264,7 @@ if ($AllUsers) {
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-AllUsers', '-Elevated', '-InstallDir', $InstallDir)
     if ($Uninstall) { $arguments += '-Uninstall' } else { $arguments += @('-Source', $Source) }
     if ($NoRegister) { $arguments += '-NoRegister' }
+    if ($ModernContextMenu) { $arguments += '-ModernContextMenu' }
     $shell = (Get-Process -Id $PID).Path
     if (Test-Admin) {
         & $shell @arguments
@@ -216,6 +301,8 @@ if ($AllUsers) {
             Set-SessionPath $userDir -Remove
             Write-Host 'Installation par utilisateur retirée (remplacée par l''installation machine).'
         }
+        # 3. Liste du menu moderne dans le HKCU de l'utilisateur (après --unregister ci-dessus, qui l'efface).
+        if ($ModernContextMenu) { [void](Invoke-Router $machineExe @('--add-modern-context-menu')) }
     }
 }
 elseif ($Uninstall) {

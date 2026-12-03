@@ -7,6 +7,8 @@
   3. Writes %APPDATA%\BrowserRouter\config.json from scenarios\<scenario>.json,
      plus fake Chrome / Firefox profiles and .lnk shortcuts when the scenario has some.
   4. Basic  : runs the automated cases, shows report.txt.
+     Modern : installs the Windows 11 modern context menu (unsigned identity package),
+              runs its cases (modern-menu.ps1), shows report.txt, opens Explorer.
      Chrome : installs real Chrome, registers the router, installs the client apps of the
               scenario ("apps": VS Code, Claws Mail, Logseq... downloaded from the internet),
               then shows sample commands.
@@ -15,7 +17,7 @@
   PowerShell window (-NoExit), so progress is shown live and the window stays open at the end.
 #>
 param(
-    [ValidateSet('Basic', 'Chrome')]
+    [ValidateSet('Basic', 'Chrome', 'Modern')]
     [string]$Scenario = 'Basic'
 )
 
@@ -288,6 +290,11 @@ try {
     if ($Scenario -eq 'Basic') {
         Write-Step 'Running test cases'
         & (Join-Path $Sim 'scripts\run-scenarios.ps1') -ScenarioFile $ScenarioFile -ResultsDir $ResultsDir -LocalRoot $Local
+        Show-File (Join-Path $ResultsDir 'report.txt')
+    }
+    elseif ($Scenario -eq 'Modern') {
+        Write-Step 'Modern context menu: identity package, list, cases'
+        & (Join-Path $Sim 'scripts\modern-menu.ps1') -ScenarioFile $ScenarioFile -ResultsDir $ResultsDir -LocalRoot $Local
         Show-File (Join-Path $ResultsDir 'report.txt')
     }
     else {
