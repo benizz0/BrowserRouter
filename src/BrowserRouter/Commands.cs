@@ -510,9 +510,9 @@ internal static class Commands
             throw new FileNotFoundException($"Fichier introuvable : {path}");
         if (OperatingSystem.IsLinux())
         {
-            if ((File.GetUnixFileMode(path) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) == 0)
+            if (!PlatformPaths.IsLinuxExecutable(path))
                 throw new IOException($"Attendu : un fichier exécutable ({path}).");
-            return path;
+            return ResolveLinuxBinary(path);
         }
 
         string extension = Path.GetExtension(path);
@@ -529,6 +529,32 @@ internal static class Commands
         if (!Path.GetExtension(target).Equals(".exe", StringComparison.OrdinalIgnoreCase))
             throw new IOException($"La cible de ce raccourci n'est pas un .exe : {target}");
         return target;
+    }
+
+    /// <summary>
+    /// Lien symbolique vers un binaire ELF (/usr/bin/zeditor → /usr/lib/zed/zed) : la cible, dont le nom est celui
+    /// que montre /proc/&lt;pid&gt;/exe. Vers un script (/usr/bin/firefox → firefox.sh), le lien est gardé : le
+    /// script lance un binaire qui porte en général le nom du lien.
+    /// </summary>
+    [SupportedOSPlatform("linux")]
+    internal static string ResolveLinuxBinary(string path)
+    {
+        try
+        {
+            if (File.ResolveLinkTarget(path, returnFinalTarget: true) is not FileSystemInfo target)
+                return path;
+            Span<byte> magic = stackalloc byte[4];
+            using (FileStream stream = File.OpenRead(target.FullName))
+            {
+                if (stream.ReadAtLeast(magic, 4, throwOnEndOfStream: false) < 4)
+                    return path;
+            }
+            return magic[0] == 0x7F && magic[1..].SequenceEqual("ELF"u8) ? target.FullName : path; // en-tête ELF
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return path;
+        }
     }
 
     /// <summary>

@@ -104,12 +104,21 @@ internal static class RuleEngine
             return process.Path is not null
                 && string.Equals(pattern.Replace('/', '\\'), process.Path.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase);
 
-        if (string.Equals(pattern, process.Name, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(pattern, process.Name, StringComparison.OrdinalIgnoreCase) || MatchesCommand(pattern, process.Command))
             return true;
 
         return !Path.HasExtension(pattern)
             && string.Equals(pattern, Path.GetFileNameWithoutExtension(process.Name), StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// Nom de commande Linux (comm) : égal au motif, ou début du motif quand le noyau l'a tronqué à 15 caractères
+    /// ("gio-launch-desktop" → "gio-launch-desk").
+    /// </summary>
+    private static bool MatchesCommand(string pattern, string? command) =>
+        command is not null
+        && (string.Equals(pattern, command, StringComparison.OrdinalIgnoreCase)
+            || (command.Length == ParentProcessResolver.CommLength && pattern.StartsWith(command, StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>
     /// Nom d'image d'un chemin d'exe, "/" et "\" étant des séparateurs quel que soit l'OS (comme dans

@@ -56,6 +56,53 @@ public class LinuxTests : IDisposable
         Assert.Equal(expected, ParentProcessResolver.TrimDeleted(link));
     }
 
+    [Theory]
+    [InlineData("dash", "xdg-open", "xdg-open")]
+    [InlineData("code", "code", null)]
+    [InlineData("gnome-terminal-server", "gnome-terminal-", null)]
+    [InlineData("dash", null, null)]
+    public void DistinctCommand_OnlyWhenItNamesSomethingElse(string name, string? comm, string? expected)
+    {
+        Assert.Equal(expected, ParentProcessResolver.DistinctCommand(name, comm));
+    }
+
+    [Theory]
+    [InlineData("xdg-open", true)]
+    [InlineData("XDG-OPEN", true)]
+    [InlineData("dash", true)]
+    [InlineData("/usr/bin/dash", true)]
+    [InlineData("xdg", false)]
+    public void MatchesProcess_ScriptByCommandName(string pattern, bool expected)
+    {
+        Assert.Equal(expected, RuleEngine.MatchesProcess(pattern, new ProcessInfo(1, "dash", "/usr/bin/dash", "xdg-open")));
+    }
+
+    [Fact]
+    public void MatchesProcess_TruncatedCommand_MatchesFullName()
+    {
+        var launcher = new ProcessInfo(1, "dash", "/usr/bin/dash", "gio-launch-desk");
+
+        Assert.True(RuleEngine.MatchesProcess("gio-launch-desktop", launcher));
+        Assert.False(RuleEngine.MatchesProcess("gio-launch-other", new ProcessInfo(1, "dash", null, "gio-launch")));
+        Assert.Equal("dash[gio-launch-desk](1)", launcher.ToString());
+    }
+
+    [Fact]
+    public void IgnoredParents_XdgOpenAlone_SkipsTheScript()
+    {
+        var config = new RouterConfig
+        {
+            IgnoredParents = ["xdg-open"],
+            Rules = [new Rule { Process = "code", Profile = "Profile 3" }],
+        };
+        ProcessInfo[] chain = [new(30, "dash", "/usr/bin/dash", "xdg-open"), new(20, "code", "/usr/share/code/code")];
+
+        RouteDecision decision = RuleEngine.Decide(config, chain, "https://example.com/");
+
+        Assert.Equal(20, decision.Caller?.Pid);
+        Assert.Equal("Profile 3", decision.Profile);
+    }
+
     // --- Navigateurs ---
 
     private static readonly LinuxEnvironment Env = new("/home/u", "/home/u/.config", "/usr/local/bin:/usr/bin::.:bin:/usr/bin");
@@ -328,6 +375,64 @@ public class LinuxTests : IDisposable
         Assert.StartsWith("/", PlatformPaths.ChromiumUserDataDirectory("chrome"));
         Assert.EndsWith("/firefox/profiles.ini", FirefoxProfiles.DefaultProfilesIniPath);
         Assert.Equal("/opt/google/chrome/chrome", PlatformPaths.BrowserInstallCandidates("chrome")[0]);
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void Describe_ShebangScript_KeepsScriptNameAsCommand()
+    {
+        Directory.CreateDirectory(_root);
+        string script = Path.Combine(_root, "my-opener");
+        File.WriteAllText(script, "#!/bin/sh\nsleep 5\ntrue\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        using var child = Process.Start(new ProcessStartInfo(script) { UseShellExecute = false })!;
+        try
+        {
+            Thread.Sleep(200);
+            ProcessInfo info = ParentProcessResolver.DescribeLinux(child.Id);
+
+            Assert.NotEqual("my-opener", info.Name); // image : l'interpréteur (dash, bash…)
+            Assert.Equal("my-opener", info.Command);
+            Assert.True(RuleEngine.MatchesProcess("my-opener", info));
+        }
+        finally
+        {
+            child.Kill();
+        }
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void IsLaunchable_Linux_NeedsAnExecutableTarget()
+    {
+        Directory.CreateDirectory(_root);
+        string plain = Path.Combine(_root, "google-chrome");
+        string dangling = Path.Combine(_root, "brave");
+        File.WriteAllBytes(plain, []);
+        File.CreateSymbolicLink(dangling, Path.Combine(_root, "missing"));
+
+        Assert.False(PlatformPaths.IsLaunchable(plain));
+        Assert.False(PlatformPaths.IsLaunchable(dangling));
+        File.SetUnixFileMode(plain, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        Assert.True(PlatformPaths.IsLaunchable(plain));
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void ResolveLinuxBinary_FollowsLinkToElfOnly()
+    {
+        Directory.CreateDirectory(_root);
+        string script = Path.Combine(_root, "app.sh");
+        File.WriteAllText(script, "#!/bin/sh\n");
+        string toElf = Path.Combine(_root, "zeditor");
+        string toScript = Path.Combine(_root, "app");
+        File.CreateSymbolicLink(toElf, Environment.ProcessPath!);
+        File.CreateSymbolicLink(toScript, script);
+
+        Assert.Equal(new FileInfo(Environment.ProcessPath!).ResolveLinkTarget(true)?.FullName ?? Environment.ProcessPath,
+            Commands.ResolveLinuxBinary(toElf));
+        Assert.Equal(toScript, Commands.ResolveLinuxBinary(toScript));
+        Assert.Equal(script, Commands.ResolveLinuxBinary(script));
     }
 
     [LinuxFact]

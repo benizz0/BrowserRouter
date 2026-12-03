@@ -53,7 +53,7 @@ internal static class Browsers
     /// <summary>Navigateur par son nom (insensible à la casse) ; null s'il n'est ni connu ni déclaré.</summary>
     public static BrowserTarget? Resolve(RouterConfig config, string? name, Func<string, bool>? fileExists = null)
     {
-        fileExists ??= File.Exists;
+        fileExists ??= PlatformPaths.IsLaunchable;
         name = string.IsNullOrWhiteSpace(name) ? DefaultName : name.Trim();
         config.Browsers.TryGetValue(name, out BrowserConfig? declared);
         BuiltIns.TryGetValue(name, out BuiltIn? builtIn);

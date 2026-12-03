@@ -1,9 +1,13 @@
 namespace BrowserRouter;
 
 /// <summary>Processus vu par le routeur : PID, nom d'image, chemin complet si lisible.</summary>
-internal sealed record ProcessInfo(int Pid, string Name, string? Path)
+/// <param name="Command">
+/// Linux : nom de la commande (/proc/&lt;pid&gt;/comm, 15 caractères au plus) s'il diffère du nom d'image. Un script
+/// lancé par son shebang (xdg-open) a pour image son interpréteur (dash) : ce nom-là sert aussi aux règles.
+/// </param>
+internal sealed record ProcessInfo(int Pid, string Name, string? Path, string? Command = null)
 {
-    public override string ToString() => $"{Name}({Pid})";
+    public override string ToString() => Command is null ? $"{Name}({Pid})" : $"{Name}[{Command}]({Pid})";
 }
 
 /// <summary>
@@ -14,6 +18,9 @@ internal sealed record ProcessInfo(int Pid, string Name, string? Path)
 internal static partial class ParentProcessResolver
 {
     public const int DefaultMaxDepth = 4;
+
+    /// <summary>Dernier PID système : System (4) sous Windows, init (1) sous Linux, où 2 à 4 sont de vrais processus.</summary>
+    private static int RootPid => OperatingSystem.IsLinux() ? 1 : 4;
 
     /// <summary>Profondeur de remontée sur cet OS : DefaultMaxDepth, LinuxMaxDepth sous Linux.</summary>
     public static int PlatformMaxDepth => OperatingSystem.IsLinux() ? LinuxMaxDepth : DefaultMaxDepth;
@@ -33,7 +40,7 @@ internal static partial class ParentProcessResolver
         while (chain.Count < maxDepth)
         {
             ProcessInfo? parent = GetParent(current);
-            if (parent is null || parent.Pid <= 4 || !seen.Add(parent.Pid))
+            if (parent is null || parent.Pid <= RootPid || !seen.Add(parent.Pid))
                 break;
             chain.Add(parent);
             current = parent.Pid;

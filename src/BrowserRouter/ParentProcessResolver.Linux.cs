@@ -37,9 +37,28 @@ internal static partial class ParentProcessResolver
     internal static ProcessInfo DescribeLinux(int pid)
     {
         string? path = ReadExePath(pid);
-        string? name = path is not null ? System.IO.Path.GetFileName(path) : ReadComm(pid);
-        return new ProcessInfo(pid, string.IsNullOrEmpty(name) ? "?" : name, path);
+        string? comm = ReadComm(pid);
+        string? name = path is not null ? System.IO.Path.GetFileName(path) : comm;
+        if (string.IsNullOrEmpty(name))
+            return new ProcessInfo(pid, "?", path);
+        return new ProcessInfo(pid, name, path, DistinctCommand(name, comm));
     }
+
+    /// <summary>
+    /// comm s'il apporte un autre nom que l'image : script lancé par son shebang (exe dash, comm xdg-open).
+    /// Null s'il est identique ou n'est que le nom d'image tronqué à 15 caractères.
+    /// </summary>
+    internal static string? DistinctCommand(string name, string? comm)
+    {
+        if (string.IsNullOrEmpty(comm) || string.Equals(comm, name, StringComparison.Ordinal))
+            return null;
+        if (comm.Length == CommLength && name.StartsWith(comm, StringComparison.Ordinal))
+            return null;
+        return comm;
+    }
+
+    /// <summary>Longueur maximale de /proc/&lt;pid&gt;/comm (TASK_COMM_LEN - 1).</summary>
+    public const int CommLength = 15;
 
     /// <summary>
     /// Analyse le contenu de /proc/&lt;pid&gt;/stat. Le nom (2e champ, entre parenthèses) peut contenir des espaces

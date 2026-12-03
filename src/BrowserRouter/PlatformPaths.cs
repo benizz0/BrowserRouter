@@ -39,6 +39,17 @@ internal static partial class PlatformPaths
         return [];
     }
 
+    /// <summary>
+    /// Fichier que l'on peut lancer : il existe ; sous Linux, c'est aussi un fichier exécutable (un lien cassé laissé
+    /// par une désinstallation, ou un fichier sans droit x, ne doit pas masquer une autre installation).
+    /// </summary>
+    public static bool IsLaunchable(string path)
+    {
+        if (OperatingSystem.IsLinux())
+            return IsLinuxExecutable(path);
+        return File.Exists(path);
+    }
+
     /// <summary>Dossier "User Data" d'un navigateur Chromium intégré ; null s'il est inconnu (ou sur cet OS).</summary>
     public static string? ChromiumUserDataDirectory(string builtInName)
     {

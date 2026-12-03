@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+
 namespace BrowserRouter;
 
 /// <summary>
@@ -110,6 +112,21 @@ internal static partial class PlatformPaths
             .Where(directory => directory.StartsWith('/'))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
+
+    /// <summary>Fichier existant (lien suivi) avec au moins un droit d'exécution ; false si illisible.</summary>
+    [SupportedOSPlatform("linux")]
+    internal static bool IsLinuxExecutable(string path)
+    {
+        const UnixFileMode execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+        try
+        {
+            return File.Exists(path) && (File.GetUnixFileMode(path) & execute) != 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false; // lien cassé, dossier interdit
+        }
+    }
 
     /// <summary>Chemin Linux : séparateur "/" quel que soit l'OS qui exécute (tests).</summary>
     private static string Join(string directory, string relative) => directory.TrimEnd('/') + "/" + relative;
