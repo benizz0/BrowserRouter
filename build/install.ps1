@@ -9,6 +9,8 @@
   -AllUsers (recommandé sur Windows 11, une invite UAC) :
     C:\Program Files\BrowserRouter, PATH machine, "browserrouter --register --machine" (HKLM),
     puis retrait de l'installation par utilisateur éventuelle (évite un doublon dans Paramètres).
+    Les menus contextuels déjà présents (--add-context-menu, --add-modern-context-menu) sont recréés
+    avec l'exe machine ; -AllUsers -Uninstall les retire du compte de l'utilisateur.
   Dans les deux cas, il reste à choisir BrowserRouter pour HTTP et HTTPS dans Paramètres
   (choix protégé par Windows, par utilisateur). La configuration (%APPDATA%\BrowserRouter)
   n'est jamais touchée.
@@ -47,6 +49,9 @@ $elevatedLog = Join-Path $env:TEMP 'browserrouter-install-elevated.log'
 # Menu contextuel moderne : fichiers à côté de l'exe et nom du package (AppxManifest.xml de BrowserRouter.Shell).
 $shellFiles = @('BrowserRouter.Shell.dll', 'BrowserRouter.Shell.msix', 'browserrouter.png')
 $shellPackage = 'BrowserRouter.ContextMenu'
+# Menus contextuels de l'utilisateur (ContextMenu.VerbKey("exefile") et ModernContextMenu.Key).
+$classicMenuKey = 'HKCU:\Software\Classes\exefile\shell\BrowserRouter'
+$modernMenuKey = 'HKCU:\Software\BrowserRouter\ContextMenu'
 
 if ($ModernContextMenu -and -not $AllUsers) {
     throw '-ModernContextMenu demande -AllUsers : un package non signé ne s''enregistre qu''en administrateur.'
@@ -260,6 +265,15 @@ if (-not $Uninstall) {
 }
 
 if ($AllUsers) {
+    # 0. Désinstallation : menus contextuels de l'utilisateur (HKCU) retirés tant que l'exe existe. La partie
+    #    administrateur peut tourner sous un autre compte : son --unregister ne voit pas ce HKCU, et le menu
+    #    classique resterait là, vers un exe supprimé. Commande lancée seulement si sa clé existe : un exe plus
+    #    ancien que la commande la prendrait pour une URL.
+    if ($Uninstall -and (Test-Path $installedExe)) {
+        if (Test-Path $classicMenuKey) { [void](Invoke-Router $installedExe @('--remove-context-menu') -Quiet) }
+        if (Test-Path $modernMenuKey) { [void](Invoke-Router $installedExe @('--remove-modern-context-menu') -Quiet) }
+    }
+
     # 1. Partie machine, avec élévation (une invite UAC) sauf si déjà administrateur.
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-AllUsers', '-Elevated', '-InstallDir', $InstallDir)
     if ($Uninstall) { $arguments += '-Uninstall' } else { $arguments += @('-Source', $Source) }
@@ -290,6 +304,10 @@ if ($AllUsers) {
     }
     else {
         Set-SessionPath $InstallDir
+        # Menus de l'utilisateur, recréés à l'étape 3 : --unregister ci-dessous les efface, et le menu classique
+        # contient le chemin de l'exe (celui de l'installation par utilisateur, supprimé ci-dessous).
+        $hadContextMenu = Test-Path $classicMenuKey
+        $hadModernMenu = Test-Path $modernMenuKey
         # 2. Retire l'éventuelle installation par utilisateur : sinon BrowserRouter apparaît en double.
         $machineExe = Join-Path $InstallDir $exeName
         $userRegistered = (Get-ItemProperty 'HKCU:\Software\RegisteredApplications' -ErrorAction SilentlyContinue).BrowserRouter
@@ -301,8 +319,9 @@ if ($AllUsers) {
             Set-SessionPath $userDir -Remove
             Write-Host 'Installation par utilisateur retirée (remplacée par l''installation machine).'
         }
-        # 3. Liste du menu moderne dans le HKCU de l'utilisateur (après --unregister ci-dessus, qui l'efface).
-        if ($ModernContextMenu) { [void](Invoke-Router $machineExe @('--add-modern-context-menu')) }
+        # 3. Menus dans le HKCU de l'utilisateur, avec l'exe machine (après --unregister ci-dessus, qui les efface).
+        if ($hadContextMenu) { [void](Invoke-Router $machineExe @('--add-context-menu')) }
+        if ($ModernContextMenu -or $hadModernMenu) { [void](Invoke-Router $machineExe @('--add-modern-context-menu')) }
     }
 }
 elseif ($Uninstall) {

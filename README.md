@@ -35,7 +35,7 @@ cd BrowserRouter
 build\install.ps1 -AllUsers
 ```
 
-1. **Installation :** `install.ps1 -AllUsers` publie l'exe, le copie dans `C:\Program Files\BrowserRouter\`, ajoute ce dossier au PATH machine et enregistre BrowserRouter comme navigateur (une invite UAC). Il retire aussi une éventuelle installation par utilisateur.
+1. **Installation :** `install.ps1 -AllUsers` publie l'exe, le copie dans `C:\Program Files\BrowserRouter\`, ajoute ce dossier au PATH machine et enregistre BrowserRouter comme navigateur (une invite UAC). Il retire aussi une éventuelle installation par utilisateur, et recrée les menus contextuels déjà présents avec l'exe machine.
 2. **Navigateur par défaut :** dans la page **Paramètres > Applications par défaut > BrowserRouter** qui s'ouvre, choisis BrowserRouter pour **HTTP** et **HTTPS**. Windows protège ce choix (hash `UserChoice`) : il est forcément manuel, et BrowserRouter ne le contourne pas.
 3. **Profils :** dans un nouveau terminal, liste les profils de chaque navigateur utilisé :
    ```powershell
@@ -52,9 +52,9 @@ build\install.ps1 -AllUsers
    browserrouter --test "https://login.microsoftonline.com/" | Out-Host
    ```
 
-**Mise à jour :** relancer `build\install.ps1 -AllUsers`.
+**Mise à jour :** relancer `build\install.ps1 -AllUsers`. Les menus contextuels déjà présents sont rafraîchis (navigateurs, profils).
 
-**Désinstallation :** choisir un autre navigateur par défaut, puis lancer `build\install.ps1 -AllUsers -Uninstall`. La configuration (`%APPDATA%\BrowserRouter`) est conservée.
+**Désinstallation :** choisir un autre navigateur par défaut, puis lancer `build\install.ps1 -AllUsers -Uninstall`. Les menus contextuels sont retirés ; la configuration (`%APPDATA%\BrowserRouter`) est conservée.
 
 **Pourquoi l'admin :** Windows 11 24H2+ n'affiche dans Paramètres > Applications par défaut que les navigateurs enregistrés au niveau machine. Sans droits admin, `build\install.ps1` (sans `-AllUsers`) fait une installation par utilisateur (`%LOCALAPPDATA%\Programs\BrowserRouter`, PATH utilisateur, clés HKCU). Elle fonctionne, mais BrowserRouter ne pourra pas être choisi dans Paramètres sur ces versions de Windows.
 
