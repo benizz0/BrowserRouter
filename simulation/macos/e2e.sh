@@ -10,7 +10,8 @@
 #      arguments exacts, la fin du processus, et qu'aucun fichier autre que config.json n'est écrit.
 #   3. --register : confirmation du système acceptée, puis un lien ouvert sans nommer BrowserRouter.
 #   4. --set-app sur un .app, puis un clic de cette application.
-#   5. --add-context-menu : service connu de macOS, déclenché sur un .app, cible choisie dans la liste, règle écrite ;
+#   5. --add-context-menu : service connu de macOS, choisi dans le menu du Finder sur un .app, puis cible choisie
+#      dans la liste : règle écrite ;
 #      --remove-context-menu ne laisse que les services de l'utilisateur.
 #   6. build/install.sh --uninstall : plus d'application, de lien, d'enregistrement ni d'action rapide ; config.json
 #      conservé.
@@ -321,15 +322,38 @@ mkdir -p "$SERVICES/E2E Other.workflow"
 service_known() { with_timeout 20 /System/Library/CoreServices/pbs -dump_pboard 2>/dev/null | grep -qF "BrowserRouter.workflow"; }
 service_unknown() { ! service_known; }
 
-# service.js <application> : NSPerformService, comme le menu Services du Finder.
-cat > "$WORK/service.js" <<'SCRIPT'
-ObjC.import('AppKit');
-ObjC.bindFunction('NSPerformService', ['bool', ['id', 'id']]);
+# finder.js <capture> : menus du vrai Finder, sur l'application sélectionnée ; capture du menu ouvert avant le clic.
+cat > "$WORK/finder.js" <<'SCRIPT'
+const se = Application('System Events');
+const app = Application.currentApplication();
+app.includeStandardAdditions = true;
+function attempt(f, fallback) { try { const v = f(); return v === null || v === undefined ? fallback : v; } catch (e) { return fallback; } }
 function run(argv) {
-  const pasteboard = $.NSPasteboard.pasteboardWithUniqueName;
-  pasteboard.clearContents;
-  pasteboard.writeObjects($([$.NSURL.fileURLWithPath(argv[0])]));
-  return 'NSPerformService: ' + $.NSPerformService($('BrowserRouter'), pasteboard);
+  const finder = se.processes.byName('Finder');
+  finder.frontmost = true;
+  delay(1);
+  const seen = [];
+  for (const [bar, sub] of [['File', 'Quick Actions'], ['Finder', 'Services']]) {
+    const top = finder.menuBars[0].menuBarItems.byName(bar);
+    attempt(() => top.click());
+    delay(1);
+    const parent = top.menus[0].menuItems.byName(sub);
+    attempt(() => parent.click());
+    delay(1.5);
+    const items = attempt(() => parent.menus[0].menuItems(), []);
+    const titles = items.map(i => attempt(() => i.name(), ''));
+    seen.push(bar + ' > ' + sub + ' [' + titles.join(', ') + ']');
+    attempt(() => app.doShellScript("/usr/sbin/screencapture -x '" + argv[0] + '-' + bar + ".png'"));
+    const index = titles.indexOf('BrowserRouter');
+    if (index >= 0) {
+      items[index].click();
+      return seen.join(' ; ');
+    }
+    se.keyCode(53);
+    se.keyCode(53);
+    delay(0.5);
+  }
+  throw new Error('BrowserRouter absent des menus du Finder : ' + seen.join(' ; '));
 }
 SCRIPT
 # pick.js <libellé> : choisit cette ligne dans la liste affichée par le service, puis OK.
@@ -376,18 +400,29 @@ diagnose_finder_action() { # application
     sleep 12
     screencapture -x "$RESULTS/finder-action-$1-automator.png" 2>/dev/null || true
     wait "$runner" || true
+    pkill -f com.apple.automator.runner || true   # sa liste resterait ouverte pour le cas suivant
 }
+config_changed() { ! cmp -s "$WORK/config-before.json" "$DATA_DIR/config.json"; }
 finder_action() { # application, libellé
-    local service picked
-    with_timeout 70 osascript -l JavaScript "$WORK/service.js" "$CALLERS/$1.app" >> "$RESULTS/finder-action.txt" 2>&1 &
-    service=$!
-    picked=$(with_timeout 60 osascript -l JavaScript "$WORK/pick.js" "$2" 2>&1) || {
+    local menu picked
+    cp "$DATA_DIR/config.json" "$WORK/config-before.json"
+    open -R "$CALLERS/$1.app"   # fenêtre du Finder, application sélectionnée
+    sleep 2
+    if ! menu=$(with_timeout 40 osascript -l JavaScript "$WORK/finder.js" "$RESULTS/finder-menu-$1" 2>&1); then
+        fail "$menu"
+        diagnose_finder_action "$1"
+        return
+    fi
+    echo "$menu" >> "$RESULTS/finder-action.txt"
+    if ! picked=$(with_timeout 60 osascript -l JavaScript "$WORK/pick.js" "$2" 2>&1); then
         fail "list: $picked"
         screencapture -x "$RESULTS/finder-action-$1.png" 2>/dev/null || true
         diagnose_finder_action "$1"
-    }
+        return
+    fi
     echo "$picked" >> "$RESULTS/finder-action.txt"
-    wait "$service" || fail "service failed (see finder-action.txt)"
+    # Le service continue après le choix : la règle est écrite un peu plus tard.
+    until_true 15 config_changed || fail "config.json unchanged after the choice"
 }
 
 "$ROUTER" --add-context-menu > "$RESULTS/context-menu.txt" 2>&1 || fail "--add-context-menu failed (see context-menu.txt)"
