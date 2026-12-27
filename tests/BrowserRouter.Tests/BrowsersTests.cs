@@ -101,10 +101,18 @@ public class BrowsersTests
     }
 
     [Fact]
-    public void Firefox_Normal_UsesOsintUrl()
+    public void Firefox_Profile_NeverUsesOsint()
     {
-        Assert.Equal(new[] { "-P", "work", "-osint", "-url", Url }, Args(BrowserType.Firefox, "work", Url, incognito: false));
-        Assert.Equal(new[] { "-osint", "-url", Url }, Args(BrowserType.Firefox, null, Url, incognito: false));
+        // Firefox quitte (code 127) si -osint n'est pas le premier argument : clic perdu, sans repli possible.
+        Assert.Equal(new[] { "-P", "work", "-url", Url }, Args(BrowserType.Firefox, "work", Url, incognito: false));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void Firefox_NoProfile_UsesOsintFirst(string? profile)
+    {
+        Assert.Equal(new[] { "-osint", "-url", Url }, Args(BrowserType.Firefox, profile, Url, incognito: false));
     }
 
     [Fact]
@@ -122,6 +130,7 @@ public class BrowsersTests
     {
         // Pas de --single-argument chez Firefox : seule une URL http(s) validée est transmise.
         Assert.Empty(Args(BrowserType.Firefox, null, url, incognito: false));
+        Assert.Equal(new[] { "-P", "work" }, Args(BrowserType.Firefox, "work", url, incognito: false));
         Assert.Equal(new[] { "-private-window" }, Args(BrowserType.Firefox, null, url, incognito: true));
     }
 

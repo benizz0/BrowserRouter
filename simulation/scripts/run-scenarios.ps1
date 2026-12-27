@@ -177,13 +177,18 @@ foreach ($case in $data.cases) {
         $wantIncognito = [bool]$case.expectIncognito
 
         if ($actualExe -eq 'firefox.exe') {
-            # Firefox: [-P <profile>] then -private-window <url> or -osint -url <url>; the URL is always last.
+            # Firefox: [-P <profile>] -private-window <url>, -P <profile> -url <url>, or -osint -url <url>; the URL is
+            # always last. The real Firefox exits (code 127) unless -osint is the first argument: never with -P.
             $p = [Array]::IndexOf($browserArgs, '-P')
             if ($p -ge 0) { $actualProfile = $browserArgs[$p + 1] }
             $hasIncognito = [Array]::IndexOf($browserArgs, '-private-window') -ge 0
             $urlFlag = if ($hasIncognito) { '-private-window' } else { '-url' }
             $u = [Array]::IndexOf($browserArgs, $urlFlag)
-            if (-not $hasIncognito -and [Array]::IndexOf($browserArgs, '-osint') -lt 0) { $errors.Add('-osint missing') }
+            $osint = [Array]::IndexOf($browserArgs, '-osint')
+            if (-not $hasIncognito -and $p -lt 0) {
+                if ($osint -ne 0) { $errors.Add('-osint must be the first argument') }
+            }
+            elseif ($osint -ge 0) { $errors.Add('unexpected -osint') }
             if ($u -lt 0 -or $u -ne $browserArgs.Count - 2) { $errors.Add("$urlFlag must be the second to last argument") }
             elseif ($browserArgs[$u + 1] -cne $case.url) { $errors.Add(("url changed: '{0}'" -f $browserArgs[$u + 1])) }
         }

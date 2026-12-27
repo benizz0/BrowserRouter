@@ -16,6 +16,7 @@
       { "urlContains": "incognito.example", "incognito": true },
       { "urlContains": "edge.example", "browser": "edge", "profile": "Profile 7", "incognito": true },
       { "urlContains": "firefox.example/private", "browser": "firefox", "profile": "work", "incognito": true },
+      { "urlContains": "firefox.example/work", "browser": "firefox", "profile": "work" },
       { "urlContains": "firefox.example", "browser": "firefox" },
       { "urlContains": "unknown-browser.example", "browser": "netscape", "profile": "Ignored" }
     ]
@@ -126,6 +127,14 @@
       "url": "https://incognito.example/page",
       "expectProfile": null,
       "expectIncognito": true
+    },
+    {
+      "name": "exec-firefox-in-profile",
+      "caller": "Unknown",
+      "mode": "exec",
+      "url": "https://firefox.example/work/page?a=1&b=2",
+      "expectBrowser": "firefox",
+      "expectProfile": "work"
     },
     {
       "name": "exec-firefox-no-profile",

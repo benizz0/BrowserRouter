@@ -109,7 +109,10 @@ internal static class Browsers
         };
 
     /// <summary>
-    /// Firefox : -P &lt;profil&gt;, puis -private-window &lt;url&gt; ou -osint -url &lt;url&gt; (comme son propre handler).
+    /// Firefox : [-P &lt;profil&gt;] -private-window &lt;url&gt;, -P &lt;profil&gt; -url &lt;url&gt;, ou sans profil
+    /// -osint -url &lt;url&gt; (comme son propre handler).
+    /// -osint fait refuser à Firefox toute option ajoutée à la ligne de commande, mais il doit être le premier
+    /// argument et exclut donc -P : sinon Firefox démarre puis quitte (code 127, EnsureCommandlineSafe), et le clic est perdu.
     /// Firefox n'a pas d'équivalent de --single-argument : seule une URL http(s) validée est transmise,
     /// elle commence donc par "http" et ne peut pas être prise pour une option.
     /// </summary>
@@ -120,10 +123,11 @@ internal static class Browsers
             UseShellExecute = false,
             WorkingDirectory = System.IO.Path.GetDirectoryName(firefoxPath) ?? "",
         };
-        if (!string.IsNullOrEmpty(profile))
+        bool hasProfile = !string.IsNullOrEmpty(profile);
+        if (hasProfile)
         {
             startInfo.ArgumentList.Add("-P");
-            startInfo.ArgumentList.Add(profile);
+            startInfo.ArgumentList.Add(profile!);
         }
         bool web = RuleEngine.IsWebUrl(url);
         if (incognito)
@@ -134,7 +138,8 @@ internal static class Browsers
         }
         else if (web)
         {
-            startInfo.ArgumentList.Add("-osint");
+            if (!hasProfile)
+                startInfo.ArgumentList.Add("-osint");
             startInfo.ArgumentList.Add("-url");
             startInfo.ArgumentList.Add(url!.Trim());
         }

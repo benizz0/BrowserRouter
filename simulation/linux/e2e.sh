@@ -179,7 +179,10 @@ check_browser_args() { # exe, url, attendu-navigateur, attendu-profil (vide = au
         done
         url_flag=-url
         [ $private = 1 ] && url_flag=-private-window
-        [ $private = 1 ] || printf '%s\n' "${args[@]}" | grep -qxF -- -osint || fail "-osint missing"
+        # Le vrai Firefox quitte (code 127) si -osint n'est pas le premier argument : jamais avec -P.
+        if [ $private = 0 ] && [ -z "$profile" ]; then
+            [ "${args[0]:-}" = -osint ] || fail "-osint must be the first argument"
+        elif printf '%s\n' "${args[@]}" | grep -qxF -- -osint; then fail "unexpected -osint"; fi
         if [ $n -lt 2 ] || [ "${args[n - 2]}" != "$url_flag" ]; then fail "$url_flag must be the second to last argument"
         elif [ "${args[n - 1]}" != "$url" ]; then fail "url changed: '${args[n - 1]}'"; fi
     else
