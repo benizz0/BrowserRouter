@@ -175,6 +175,6 @@ Pas de serveur X : `xdg-open` veut seulement une variable `DISPLAY` (`:99` par d
 
 - **Appelants :** des applets AppleScript (`Postman.app`, `Code.app`, `Unknown.app`), avec chacun son identifiant, qui ouvrent l'URL par `NSWorkspace` et restent ouverts 3 s. Ce sont de vrais expéditeurs d'Apple Events.
 - **Navigateurs :** des scripts shell déclarés dans `browsers`, qui notent leurs arguments. La ligne entière est comparée.
-- **Étapes :** installation (`--no-default` ne change pas le navigateur par défaut), cas de routage, commande `open` (une puis deux URL), `--test`, `--register` avec la confirmation du système, lien ouvert par le navigateur par défaut, `--set-app` sur un `.app`, désinstallation, puis réinstallation : macOS a retenu le choix du navigateur, rendu à Safari avant de tout retirer. Après chaque clic : processus terminé, aucun fichier autre que `config.json`.
+- **Étapes :** installation (`--no-default` ne change pas le navigateur par défaut), cas de routage, commande `open` (une puis deux URL), `--test`, `--register` avec la confirmation du système, lien ouvert par le navigateur par défaut, `--set-app` sur un `.app`, action rapide du Finder (choisie dans les menus du vrai Finder, puis cible choisie dans la liste affichée), désinstallation, puis réinstallation : macOS a retenu le choix du navigateur, rendu à Safari avant de tout retirer. Après chaque clic : processus terminé, aucun fichier autre que `config.json`.
 
 Résultats dans l'artefact `e2e-macos` : `report.txt`, `install.txt`, `register.txt`, `fakebrowser.tsv`…

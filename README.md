@@ -19,11 +19,11 @@ Postman.exe ──ShellExecute──▶ browserrouter "https://…" ──▶ ch
 - **Aucune trace** : rien n'est écrit sur disque à chaque clic, rien n'est envoyé sur le réseau.
 - **Rapide** : exe natif de 3 Mo (Native AOT), environ 30 ms par clic.
 - **Commandes** pour l'installer et le régler : `--register`, `--list-profiles`, `--config`, `--test` (simulation d'une décision), `--set-app` (règle d'une application, sans perdre les commentaires de `config.json`).
-- **Menu contextuel** : clic droit sur un `.exe` ou un raccourci, puis BrowserRouter, navigateur et profil. La règle de l'application est écrite dans `config.json` (`--add-context-menu`). Sous Linux : Dolphin et Nautilus, sur un exécutable ou un lanceur `.desktop`.
+- **Menu contextuel** : clic droit sur un `.exe` ou un raccourci, puis BrowserRouter, navigateur et profil. La règle de l'application est écrite dans `config.json` (`--add-context-menu`). Sous Linux : Dolphin et Nautilus, sur un exécutable ou un lanceur `.desktop`. Sous macOS : action rapide du Finder, sur une application.
 - **Menu contextuel moderne (Windows 11)** : entrée BrowserRouter au premier niveau du menu, avec la cible actuelle de l'application cochée (`install.ps1 -AllUsers -ModernContextMenu`).
 - **Un clic n'est jamais perdu** : si le navigateur demandé est inconnu ou ne démarre pas, BrowserRouter se replie sur la cible par défaut, puis sur Chrome sans profil.
 - **Linux** : même configuration et mêmes règles ; installation par `build/install.sh` (fichier `.desktop`, navigateur par défaut après confirmation).
-- **macOS** : même configuration et mêmes règles, par nom d'application ou identifiant ; `build/install.sh` construit et installe `BrowserRouter.app`. Pas encore de menu contextuel.
+- **macOS** : même configuration et mêmes règles, par nom d'application ou identifiant ; `build/install.sh` construit et installe `BrowserRouter.app`.
 
 Windows 10/11 x64, Linux x64 / arm64 ([détails](#linux)), macOS 12+ ([détails](#macos)). Menu moderne avec coche : Windows 11 seulement.
 
@@ -120,7 +120,11 @@ build/install.sh --all-users     # pour tous : /Applications (sudo pour la copie
 - **Navigateurs :** `path` déclaré (l'exécutable dans le `.app`, par exemple `/Applications/Vivaldi.app/Contents/MacOS/Vivaldi`), puis `/Applications`, `~/Applications`, puis LaunchServices. Chrome, Edge, Brave et Firefox sont connus d'office. Safari n'est pas pris en charge : il n'a ni profil ni navigation privée en ligne de commande.
 - **`--register` / `--unregister` :** pour le compte courant ; `--machine` n'existe pas sous macOS. À relancer après un déplacement de l'application.
 - **`--set-app` :** accepte un `.app` ou un fichier exécutable. Une nouvelle règle retient le nom de l'exécutable, lu dans `Info.plist`. Plusieurs applications Electron partagent le nom `Electron` : écrire alors soi-même le nom de l'application dans `process`, `--set-app` mettra cette règle à jour.
-- **Menu contextuel :** pas encore disponible sous macOS.
+- **Menu contextuel (`--add-context-menu`) :** clic droit sur une ou plusieurs applications dans le Finder, puis **Actions rapides > BrowserRouter** (ou, application sélectionnée, menu **Finder > Services > BrowserRouter**). macOS n'accepte pas de sous-menu : une liste s'ouvre avec les mêmes entrées que sous Windows (« Chrome : Profile 2 (Travail) », « Aucune règle »…).
+  - Un seul élément écrit : le service Automator `~/Library/Services/BrowserRouter.workflow`. `--remove-context-menu`, `--unregister` et `install.sh --uninstall` ne suppriment que lui ; un workflow du même nom qui n'est pas à BrowserRouter n'est ni remplacé ni supprimé.
+  - Si l'entrée n'apparaît pas : menu Finder > Services > Réglages Services, et cocher BrowserRouter.
+  - La liste est figée à sa création : après l'ajout d'un profil ou d'un navigateur, ou un déplacement de l'application, relancer `--add-context-menu`. `install.sh --all-users` la recrée s'il remplace une installation par utilisateur.
+  - Un refus de `--set-app` (application sans exécutable, `config.json` illisible) s'affiche dans une alerte. Pas de coche sur la cible actuelle : il faudrait une extension Finder signée avec un compte Apple Developer.
 
 ## Configuration
 
@@ -199,7 +203,7 @@ Une règle et `default` ont les mêmes champs de cible, **tous facultatifs** :
 | `--config` | ouvre `config.json` avec l'application associée aux `.json` (« Ouvrir avec » sinon ; Linux : `xdg-open` ; macOS : éditeur de texte par défaut). Crée le modèle commenté s'il manque et indique si le JSON est valide |
 | `--set-app "<exe\|lnk>" <navigateur> [--profile <p>] [--incognito]` | crée ou modifie la règle de cette application : la première règle `process` qui lui correspond **sans** `urlContains` est mise à jour sur place, sinon `{ "process": "App.exe", ... }` est ajoutée à la fin de `rules`. Accepte un `.exe` ou un raccourci `.lnk` vers un `.exe` (Linux : un fichier exécutable ou un lanceur `.desktop`, [voir Linux](#linux) ; macOS : un `.app`). Seul le texte de la règle change : commentaires, mise en forme et autres règles sont conservés, et l'écriture est atomique. Rien n'est affiché en cas de succès |
 | `--set-app "<exe\|lnk>" --none` | supprime cette règle. Les règles `process` + `urlContains` ne sont jamais touchées |
-| `--add-context-menu` | crée ou rafraîchit le menu « BrowserRouter » du clic droit sur les `.exe` et `.lnk` (HKCU, sans admin). Voir [Menu contextuel](#menu-contextuel). Linux : Dolphin et Nautilus ([voir Linux](#linux)) |
+| `--add-context-menu` | crée ou rafraîchit le menu « BrowserRouter » du clic droit sur les `.exe` et `.lnk` (HKCU, sans admin). Voir [Menu contextuel](#menu-contextuel). Linux : Dolphin et Nautilus ([voir Linux](#linux)). macOS : action rapide du Finder ([voir macOS](#macos)) |
 | `--remove-context-menu` | supprime ce menu. `--unregister` le supprime aussi |
 | `--add-modern-context-menu` | crée ou rafraîchit la liste du menu moderne de Windows 11 (HKCU). Voir [Menu contextuel moderne](#menu-contextuel-moderne-windows-11) |
 | `--remove-modern-context-menu` | supprime cette liste : le menu n'apparaît plus. `--unregister` la supprime aussi |
@@ -325,6 +329,7 @@ src/BrowserRouter/        browserrouter.exe (WinExe, net8.0 ; code Windows dans 
   AppBundle               macOS : BrowserRouter.app et LaunchServices (--register), Info.plist des autres applications
   UrlEventLoop            macOS : réception des liens par Apple Event
   FileManagerMenu         Linux : --add-context-menu, service menu Dolphin et scripts Nautilus
+  FinderAction            macOS : --add-context-menu, action rapide du Finder (modèles FinderAction.Info.plist et FinderAction.document.wflow embarqués)
   ChromeProfiles          lecture de Local State
   ParentProcessResolver   chaîne des parents (NtQueryInformationProcess, repli Toolhelp32 ; Linux : /proc ; macOS : expéditeur de l'Apple Event, libproc)
   RuleEngine              appelant (ignoredParents) + choix du profil
