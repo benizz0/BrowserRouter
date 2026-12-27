@@ -310,10 +310,12 @@ public class LinuxTests : IDisposable
     }
 
     [Fact]
-    public void PlatformTemplate_IsLinuxOnlyOnLinux()
+    public void PlatformTemplate_MatchesTheOs()
     {
-        Assert.Equal(OperatingSystem.IsLinux() ? ConfigLoader.LinuxTemplateResourceName : ConfigLoader.TemplateResourceName,
-            ConfigLoader.PlatformTemplateResourceName);
+        string expected = OperatingSystem.IsLinux() ? ConfigLoader.LinuxTemplateResourceName
+            : OperatingSystem.IsMacOS() ? ConfigLoader.MacTemplateResourceName
+            : ConfigLoader.TemplateResourceName;
+        Assert.Equal(expected, ConfigLoader.PlatformTemplateResourceName);
     }
 
     // --- Vrai système ---

@@ -3,13 +3,13 @@ namespace BrowserRouter;
 /// <summary>
 /// Emplacements propres à l'OS : dossier de config.json, installation des navigateurs, dossiers de profils.
 /// Le reste du routeur ne passe que par ces points d'entrée. Implémentations : PlatformPaths.Windows.cs,
-/// PlatformPaths.Linux.cs ; ailleurs, aucun emplacement connu pour l'instant (macOS : étape 7b).
+/// PlatformPaths.Linux.cs, PlatformPaths.MacOS.cs ; ailleurs, aucun emplacement connu.
 /// </summary>
 internal static partial class PlatformPaths
 {
     /// <summary>
     /// Dossier de config.json. ApplicationData vaut %APPDATA% sous Windows, $XDG_CONFIG_HOME (sinon ~/.config)
-    /// sous Linux. DoNotVerify : chemin rendu même si le dossier n'existe pas encore (~/.config sur un compte neuf),
+    /// sous Linux, ~/Library/Application Support sous macOS. DoNotVerify : chemin rendu même si le dossier n'existe pas encore (~/.config sur un compte neuf),
     /// au lieu d'une chaîne vide qui placerait config.json dans le dossier courant.
     /// </summary>
     public static string ConfigDirectory => Path.Combine(
@@ -26,6 +26,8 @@ internal static partial class PlatformPaths
             return WindowsBrowserCandidates(builtInName);
         if (OperatingSystem.IsLinux())
             return LinuxBrowserCandidates(builtInName, LinuxEnvironment.Current);
+        if (OperatingSystem.IsMacOS())
+            return MacBrowserCandidates(builtInName);
         return [];
     }
 
@@ -36,17 +38,21 @@ internal static partial class PlatformPaths
             return WindowsBrowserInstallCandidates(builtInName);
         if (OperatingSystem.IsLinux())
             return LinuxBrowserInstallCandidates(builtInName, LinuxEnvironment.Current);
+        if (OperatingSystem.IsMacOS())
+            return MacBrowserInstallCandidates(builtInName, HomeDirectory);
         return [];
     }
 
     /// <summary>
-    /// Fichier que l'on peut lancer : il existe ; sous Linux, c'est aussi un fichier exécutable (un lien cassé laissé
+    /// Fichier que l'on peut lancer : il existe ; sous Linux et macOS, c'est aussi un fichier exécutable (un lien cassé laissé
     /// par une désinstallation, ou un fichier sans droit x, ne doit pas masquer une autre installation).
     /// </summary>
     public static bool IsLaunchable(string path)
     {
         if (OperatingSystem.IsLinux())
             return IsLinuxExecutable(path);
+        if (OperatingSystem.IsMacOS())
+            return IsMacExecutable(path);
         return File.Exists(path);
     }
 
@@ -57,6 +63,8 @@ internal static partial class PlatformPaths
             return WindowsChromiumUserDataDirectory(builtInName);
         if (OperatingSystem.IsLinux())
             return LinuxChromiumUserDataDirectory(builtInName, LinuxEnvironment.Current, Directory.Exists);
+        if (OperatingSystem.IsMacOS())
+            return MacChromiumUserDataDirectory(builtInName, HomeDirectory);
         return null;
     }
 
@@ -69,6 +77,8 @@ internal static partial class PlatformPaths
                 return WindowsFirefoxDirectory;
             if (OperatingSystem.IsLinux())
                 return LinuxFirefoxDirectory(LinuxEnvironment.Current, Directory.Exists);
+            if (OperatingSystem.IsMacOS())
+                return MacFirefoxDirectory(HomeDirectory);
             return null;
         }
     }

@@ -95,21 +95,34 @@ internal static class RuleEngine
     /// <summary>
     /// "Postman.exe" / "postman" : comparé au nom d'image.
     /// "C:\...\Postman.exe", "/opt/Postman/Postman" : comparé au chemin complet ("/" et "\" équivalents).
+    /// macOS, application dans un bundle : aussi son nom ("Slack", "Slack.app"), son identifiant
+    /// ("com.tinyspeck.slackmacgap") et le chemin du bundle ("/Applications/Slack.app").
     /// Toujours insensible à la casse.
     /// </summary>
     public static bool MatchesProcess(string pattern, ProcessInfo process)
     {
         pattern = pattern.Trim();
         if (pattern.Contains('\\') || pattern.Contains('/'))
-            return process.Path is not null
-                && string.Equals(pattern.Replace('/', '\\'), process.Path.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase);
+            return SamePath(pattern, process.Path) || SamePath(pattern.TrimEnd('/'), process.BundlePath);
 
         if (string.Equals(pattern, process.Name, StringComparison.OrdinalIgnoreCase) || MatchesCommand(pattern, process.Command))
+            return true;
+        if (process.AppName is string app && MatchesApplication(pattern, app, process))
             return true;
 
         return !Path.HasExtension(pattern)
             && string.Equals(pattern, Path.GetFileNameWithoutExtension(process.Name), StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool SamePath(string pattern, string? path) =>
+        path is not null
+        && string.Equals(pattern.Replace('/', '\\'), path.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Info.plist n'est lu que pour un motif qui contient un point et n'est pas le nom de l'application.</summary>
+    private static bool MatchesApplication(string pattern, string app, ProcessInfo process) =>
+        string.Equals(pattern, app, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(pattern, app + ".app", StringComparison.OrdinalIgnoreCase)
+        || (pattern.Contains('.') && string.Equals(pattern, process.BundleId, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Nom de commande Linux (comm) : égal au motif, ou début du motif quand le noyau l'a tronqué à 15 caractères

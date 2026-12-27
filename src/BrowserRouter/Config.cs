@@ -38,8 +38,15 @@ internal sealed class RouterConfig
     public static readonly string[] LinuxIgnoredParents =
         ["xdg-open", "gio", "gio-launch-desktop", "kde-open", "kde-open5", "kioclient5", "exo-open", "sh", "dash", "bash"];
 
+    /// <summary>
+    /// Intermédiaires usuels sous macOS : commande "open" lancée par un shell. Une application qui ouvre un lien
+    /// elle-même est directement l'expéditeur de l'Apple Event.
+    /// </summary>
+    public static readonly string[] MacIgnoredParents = ["open", "sh", "bash", "zsh", "login"];
+
     /// <summary>Valeur quand "ignoredParents" est absent de config.json : la liste de l'OS courant.</summary>
-    public static List<string> DefaultIgnoredParents() => [.. OperatingSystem.IsLinux() ? LinuxIgnoredParents : WindowsIgnoredParents];
+    public static List<string> DefaultIgnoredParents() =>
+        [.. OperatingSystem.IsLinux() ? LinuxIgnoredParents : OperatingSystem.IsMacOS() ? MacIgnoredParents : WindowsIgnoredParents];
 
     public List<Rule> Rules { get; set; } = [];
 }
@@ -59,7 +66,10 @@ internal class RouteTarget
 
 internal sealed class Rule : RouteTarget
 {
-    /// <summary>Nom d'exe (Postman.exe, Postman) ou chemin complet. Insensible à la casse.</summary>
+    /// <summary>
+    /// Nom d'exe (Postman.exe, Postman) ou chemin complet ; macOS : aussi nom, identifiant ou chemin du bundle.
+    /// Insensible à la casse.
+    /// </summary>
     public string? Process { get; set; }
 
     /// <summary>Sous-chaîne de l'URL, insensible à la casse. Combinée à Process : ET logique.</summary>
@@ -90,7 +100,7 @@ internal static class ConfigLoader
 {
     public const string FileName = "config.json";
 
-    /// <summary>%APPDATA%\BrowserRouter sous Windows, $XDG_CONFIG_HOME/BrowserRouter sous Linux (PlatformPaths.ConfigDirectory).</summary>
+    /// <summary>%APPDATA%\BrowserRouter sous Windows, $XDG_CONFIG_HOME/BrowserRouter sous Linux… (PlatformPaths.ConfigDirectory).</summary>
     public static string DefaultDirectory => PlatformPaths.ConfigDirectory;
 
     public static RouterConfig Parse(string json)
@@ -141,9 +151,14 @@ internal static class ConfigLoader
     /// <summary>Modèle Linux (config.template.linux.json) : exemples et ignoredParents propres à Linux.</summary>
     public const string LinuxTemplateResourceName = "BrowserRouter.config.template.linux.json";
 
+    /// <summary>Modèle macOS (config.template.macos.json) : exemples et ignoredParents propres à macOS.</summary>
+    public const string MacTemplateResourceName = "BrowserRouter.config.template.macos.json";
+
     /// <summary>Modèle écrit sur cet OS.</summary>
     public static string PlatformTemplateResourceName =>
-        OperatingSystem.IsLinux() ? LinuxTemplateResourceName : TemplateResourceName;
+        OperatingSystem.IsLinux() ? LinuxTemplateResourceName
+        : OperatingSystem.IsMacOS() ? MacTemplateResourceName
+        : TemplateResourceName;
 
     /// <summary>Marqueur du modèle remplacé par le chemin de Chrome détecté (déjà échappé pour JSON).</summary>
     public const string ChromePathPlaceholder = "{{chromePath}}";
@@ -154,7 +169,7 @@ internal static class ConfigLoader
     /// Chaque exemple commenté finit par une virgule et la dernière entrée active n'en a pas
     /// (ou la virgule finale est tolérée) : on peut décommenter n'importe quel sous-ensemble.
     /// </summary>
-    /// <param name="resourceName">Modèle : Windows (par défaut) ou LinuxTemplateResourceName.</param>
+    /// <param name="resourceName">Modèle : Windows (par défaut), LinuxTemplateResourceName ou MacTemplateResourceName.</param>
     public static string DefaultTemplate(string chromePath, string resourceName = TemplateResourceName)
     {
         string chrome = JsonEncodedText.Encode(chromePath, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString();
