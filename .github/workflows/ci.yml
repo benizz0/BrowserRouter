@@ -23,7 +23,7 @@ jobs:
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -35,6 +35,11 @@ jobs:
           - os: ubuntu-latest
             name: Build & tests (Linux)
             test: true
+          # macOS : idem, puis le bout en bout dans le même job (les machines macOS arm64 sont rares).
+          - os: macos-latest
+            name: Build, tests & end-to-end (macOS)
+            test: true
+            e2e-macos: true
     steps:
       - uses: actions/checkout@v4
 
@@ -55,6 +60,26 @@ jobs:
           dotnet test BrowserRouter.sln -c Release --no-build
           --logger "trx;LogFileName=test-results.trx"
           --results-directory TestResults
+
+      # Bundle construit et installé par install.sh, clics envoyés par de fausses applications, confirmation du
+      # navigateur par défaut, désinstallation. Par utilisateur, puis --all-users (sudo).
+      - name: End-to-end, per-user install
+        if: matrix.e2e-macos
+        timeout-minutes: 12
+        run: simulation/macos/e2e.sh --results simulation/results/user
+
+      - name: End-to-end, all-users install
+        if: matrix.e2e-macos
+        timeout-minutes: 8
+        run: simulation/macos/e2e.sh --binary publish/aot-osx-arm64/browserrouter --all-users --results simulation/results/all-users
+
+      - name: Upload end-to-end results
+        if: always() && matrix.e2e-macos
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-macos
+          path: simulation/results/
+          if-no-files-found: ignore
 
       - name: Upload test results
         if: always() && matrix.test

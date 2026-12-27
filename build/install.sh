@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Installe browserrouter sous Linux : commande dans le PATH + enregistrement comme navigateur (.desktop).
 #
+# macOS : passe la main à build/install-macos.sh (mêmes options).
+#
 # Par utilisateur (défaut, sans root) :
 #   ~/.local/bin/browserrouter, puis "browserrouter --register"
 #   (~/.local/share/applications/browserrouter.desktop, ou $XDG_DATA_HOME/applications).
@@ -24,6 +26,10 @@
 #   build/install.sh --binary publish/aot-linux-x64/browserrouter --yes
 #   build/install.sh --uninstall
 set -euo pipefail
+
+if [ "$(uname -s)" = Darwin ]; then
+    exec "$(dirname "${BASH_SOURCE[0]}")/install-macos.sh" "$@"
+fi
 
 readonly DESKTOP_ID=browserrouter.desktop
 readonly MIME_TYPES=(x-scheme-handler/http x-scheme-handler/https)

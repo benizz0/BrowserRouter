@@ -34,7 +34,9 @@ internal static class Commands
                                                   (HKCU ; --machine : HKLM, admin, requis pour
                                                   apparaître dans Paramètres sur Windows 11 24H2+ ;
                                                   Linux : ~/.local/share/applications/browserrouter.desktop,
-                                                  --machine : /usr/local/share/applications, root)
+                                                  --machine : /usr/local/share/applications, root ;
+                                                  macOS : BrowserRouter.app, puis demande à macOS de le choisir
+                                                  comme navigateur par défaut, sans --machine)
           browserrouter --unregister [--machine]     supprime cet enregistrement
           browserrouter --list-profiles [<navigateur>|<chemin>]
                                                   profils d'un navigateur (chrome, edge, brave, firefox ;
@@ -44,7 +46,7 @@ internal static class Commands
           browserrouter --config                     ouvre config.json avec l'application associée aux .json
           browserrouter --set-app "<exe|lnk>" <navigateur> [--profile <p>] [--incognito]
                                                   crée ou modifie la règle de cette application
-                                                  (Linux : exécutable ou lanceur .desktop)
+                                                  (Linux : exécutable ou lanceur .desktop ; macOS : .app)
           browserrouter --set-app "<exe|lnk>" --none  supprime cette règle
           browserrouter --add-context-menu           crée ou rafraîchit le menu « BrowserRouter » du clic droit
                                                   sur les .exe et .lnk (HKCU ; Linux : Dolphin et Nautilus)
@@ -105,6 +107,8 @@ internal static class Commands
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
         {
+            if (OperatingSystem.IsMacOS())
+                return new CommandResult(1, $"Accès refusé : {ex.Message}");
             if (!OperatingSystem.IsWindows())
             {
                 return new CommandResult(1,
@@ -129,7 +133,7 @@ internal static class Commands
     public static CommandResult NotSupported(string commandName, string platforms = "Windows") =>
         new(1, $"{commandName} : commande disponible seulement sous {platforms} pour l'instant.");
 
-    /// <summary>--register / --unregister : registre sous Windows, fichier .desktop sous Linux.</summary>
+    /// <summary>--register / --unregister : registre sous Windows, fichier .desktop sous Linux, LaunchServices sous macOS.</summary>
     private static CommandResult RunRegistration(Command command, string[] args)
     {
         bool machine = IsMachineScope(args);
@@ -138,7 +142,9 @@ internal static class Commands
             return register ? Register(machine) : Unregister(machine);
         if (OperatingSystem.IsLinux())
             return register ? RegisterLinux(machine) : UnregisterLinux(machine);
-        return NotSupported(args[0], "Windows et Linux");
+        if (OperatingSystem.IsMacOS())
+            return RunRegistrationMac(register, machine);
+        return NotSupported(args[0], "Windows, Linux et macOS");
     }
 
     /// <summary>--add-context-menu / --remove-context-menu : registre sous Windows, gestionnaires de fichiers sous Linux.</summary>
@@ -307,6 +313,87 @@ internal static class Commands
         return new CommandResult(0, text.ToString());
     }
 
+    /// <summary>
+    /// macOS : l'enregistrement est celui du bundle qui contient cet exécutable, dans la base LaunchServices de
+    /// l'utilisateur (pas d'équivalent de --machine : /Applications suffit à le proposer à tous).
+    /// </summary>
+    [SupportedOSPlatform("macos")]
+    private static CommandResult RunRegistrationMac(bool register, bool machine)
+    {
+        if (machine)
+        {
+            return new CommandResult(1,
+                "--machine n'existe pas sous macOS : chaque utilisateur choisit son navigateur." + Environment.NewLine +
+                "Installer dans /Applications : build/install.sh --all-users, puis browserrouter --register dans chaque compte.");
+        }
+        if (AppBundle.CurrentPath is not string bundle)
+        {
+            return new CommandResult(1,
+                $"{Environment.ProcessPath} n'est pas dans BrowserRouter.app : macOS n'envoie les liens qu'à une application." +
+                $"{Environment.NewLine}Installer d'abord : build/install.sh");
+        }
+        return register ? RegisterMac(bundle) : UnregisterMac(bundle);
+    }
+
+    [SupportedOSPlatform("macos")]
+    private static CommandResult RegisterMac(string bundle)
+    {
+        int status = AppBundle.Register(bundle);
+        if (status != 0)
+            return new CommandResult(1, $"LaunchServices refuse {bundle} (code {status}).");
+
+        var text = new StringBuilder()
+            .AppendLine("BrowserRouter enregistré (utilisateur).")
+            .AppendLine($"  Application : {bundle}")
+            .AppendLine($"  Identifiant : {AppBundle.Identifier}")
+            .AppendLine();
+        if (AppBundle.IsDefaultBrowser())
+            return new CommandResult(0, text.Append("BrowserRouter est déjà le navigateur par défaut : rien d'autre à faire.").ToString());
+
+        text.AppendLine($"Navigateur par défaut actuel : {AppBundle.DefaultBrowserPath() ?? "(inconnu)"}");
+        status = AppBundle.RequestDefaultBrowser();
+        if (status != 0)
+        {
+            return new CommandResult(1, text
+                .Append($"macOS refuse la demande de changement (code {status}). Réessayer : browserrouter --register").ToString());
+        }
+        return new CommandResult(0, text
+            .AppendLine("macOS affiche sa confirmation : choisir BrowserRouter pour lui confier les liens http et https.")
+            .Append("Après un déplacement de l'application, relancer --register.").ToString());
+    }
+
+    [SupportedOSPlatform("macos")]
+    private static CommandResult UnregisterMac(string bundle)
+    {
+        bool wasDefault = AppBundle.IsDefaultBrowser();
+        if (!AppBundle.Unregister(bundle))
+            return new CommandResult(1, $"LaunchServices n'a pas retiré {bundle}.");
+
+        var text = new StringBuilder().Append($"Enregistrement BrowserRouter supprimé ({bundle}).");
+        if (wasDefault)
+        {
+            text.AppendLine()
+                .AppendLine()
+                .AppendLine("BrowserRouter était le navigateur par défaut : en choisir un autre dans")
+                .Append("Réglages Système > Bureau et Dock > Navigateur web par défaut (page ouverte).");
+            RunOpen("x-apple.systempreferences:com.apple.Desktop-Settings.extension");
+        }
+        return new CommandResult(0, text.ToString());
+    }
+
+    /// <summary>
+    /// Commande "open" de macOS, pour config.json ou une page des Réglages seulement : jamais une URL http(s), qui
+    /// reviendrait au routeur. Lancée sans attendre sa fin.
+    /// </summary>
+    [SupportedOSPlatform("macos")]
+    private static void RunOpen(params string[] arguments)
+    {
+        var startInfo = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
+        foreach (string argument in arguments)
+            startInfo.ArgumentList.Add(argument);
+        Process.Start(startInfo)?.Dispose();
+    }
+
     /// <param name="argument">
     /// Rien (navigateur par défaut), un nom de navigateur (chrome, edge, brave, firefox ou déclaré),
     /// un dossier "User Data", un fichier "Local State" ou un fichier profiles.ini (Firefox).
@@ -375,7 +462,7 @@ internal static class Commands
 
     /// <summary>
     /// Ouvre config.json avec l'application associée aux .json (Windows : shell ; Linux : xdg-open ;
-    /// ailleurs, seul le chemin est affiché).
+    /// macOS : éditeur de texte par défaut ; ailleurs, seul le chemin est affiché).
     /// </summary>
     private static CommandResult OpenConfig()
     {
@@ -385,6 +472,8 @@ internal static class Commands
             OpenWithShell(path);
         else if (OperatingSystem.IsLinux() && !OpenWithXdgOpen(path))
             state += $"{Environment.NewLine}xdg-open introuvable : ouvrir ce fichier avec un éditeur de texte.";
+        else if (OperatingSystem.IsMacOS())
+            RunOpen("-t", Path.GetFullPath(path));
         return new CommandResult(0, $"Config : {path}{Environment.NewLine}{state}");
     }
 
@@ -653,11 +742,14 @@ internal static class Commands
     /// <summary>
     /// Chemin complet de l'exe : le fichier lui-même, ou la cible d'un raccourci .lnk.
     /// Linux : un fichier exécutable, quel que soit son nom, ou un lanceur .desktop (programme de sa clé Exec).
+    /// macOS : une application .app (son exécutable, lu dans Info.plist), ou un fichier exécutable.
     /// </summary>
     /// <exception cref="IOException">Fichier absent, raccourci illisible ou cible qui n'est pas un .exe.</exception>
     public static string ResolveApplication(string path)
     {
         path = Path.GetFullPath(path.Trim().Trim('"'));
+        if (OperatingSystem.IsMacOS())
+            return ResolveMacApplication(path);
         if (!File.Exists(path))
             throw new FileNotFoundException($"Fichier introuvable : {path}");
         if (OperatingSystem.IsLinux())
@@ -683,6 +775,24 @@ internal static class Commands
         if (!Path.GetExtension(target).Equals(".exe", StringComparison.OrdinalIgnoreCase))
             throw new IOException($"La cible de ce raccourci n'est pas un .exe : {target}");
         return target;
+    }
+
+    [SupportedOSPlatform("macos")]
+    private static string ResolveMacApplication(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            string bundle = Path.TrimEndingDirectorySeparator(path);
+            if (!Path.GetExtension(bundle).Equals(".app", StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"Attendu : une application .app ou un fichier exécutable ({path}).");
+            return AppBundle.ReadExecutable(bundle)
+                ?? throw new IOException($"Exécutable de l'application introuvable dans son Info.plist : {bundle}");
+        }
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"Fichier introuvable : {path}");
+        if (!PlatformPaths.IsMacExecutable(path))
+            throw new IOException($"Attendu : une application .app ou un fichier exécutable ({path}).");
+        return path;
     }
 
     /// <summary>
@@ -776,7 +886,8 @@ internal static class Commands
             string mark = decision.Caller?.Pid == process.Pid ? "  <- appelant"
                 : RuleEngine.IsIgnored(process, config.IgnoredParents) ? "  (ignoré)"
                 : "";
-            text.AppendLine($"  {i + 1}. {process}  {process.Path ?? "(chemin inaccessible)"}{mark}");
+            string bundleId = process.BundleId is string id ? $"  [{id}]" : "";
+            text.AppendLine($"  {i + 1}. {process}  {process.Path ?? "(chemin inaccessible)"}{bundleId}{mark}");
         }
 
         ProcessStartInfo startInfo = Browsers.BuildStartInfo(plan, url);

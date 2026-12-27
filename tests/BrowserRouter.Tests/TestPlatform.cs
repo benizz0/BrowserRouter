@@ -30,12 +30,22 @@ public sealed class LinuxFactAttribute : FactAttribute
     }
 }
 
-/// <summary>OS sans implémentation (ni Windows ni Linux, ex. macOS avant l'étape 7) : ignoré sinon.</summary>
+/// <summary>Test macOS seulement (libproc, Objective-C, bundles) : ignoré sur les autres OS.</summary>
+public sealed class MacFactAttribute : FactAttribute
+{
+    public MacFactAttribute()
+    {
+        if (!OperatingSystem.IsMacOS())
+            Skip = "macOS seulement.";
+    }
+}
+
+/// <summary>OS sans implémentation (ni Windows, ni Linux, ni macOS) : ignoré sinon.</summary>
 public sealed class UnsupportedOsFactAttribute : FactAttribute
 {
     public UnsupportedOsFactAttribute()
     {
-        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
             Skip = "OS sans implémentation seulement.";
     }
 }

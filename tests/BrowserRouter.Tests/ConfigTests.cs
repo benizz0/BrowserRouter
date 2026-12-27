@@ -47,8 +47,10 @@ public class ConfigTests
     public void Parse_MissingIgnoredParents_UsesDefaults()
     {
         Assert.Equal(RouterConfig.DefaultIgnoredParents(), ConfigLoader.Parse("{}").IgnoredParents);
-        Assert.Equal(OperatingSystem.IsLinux() ? RouterConfig.LinuxIgnoredParents : RouterConfig.WindowsIgnoredParents,
-            ConfigLoader.Parse("{}").IgnoredParents);
+        string[] expected = OperatingSystem.IsLinux() ? RouterConfig.LinuxIgnoredParents
+            : OperatingSystem.IsMacOS() ? RouterConfig.MacIgnoredParents
+            : RouterConfig.WindowsIgnoredParents;
+        Assert.Equal(expected, ConfigLoader.Parse("{}").IgnoredParents);
         Assert.Equal(new[] { "cmd.exe", "rundll32.exe", "explorer.exe" }, RouterConfig.WindowsIgnoredParents);
     }
 

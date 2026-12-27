@@ -1,6 +1,6 @@
 # Simulation — Windows Sandbox
 
-Environnement jetable pour tester BrowserRouter sans toucher au poste : pas de config modifiée sur l'hôte, pas de navigateur par défaut changé. Linux : [test de bout en bout](#linux--test-de-bout-en-bout) en bash, dans un compte jetable.
+Environnement jetable pour tester BrowserRouter sans toucher au poste : pas de config modifiée sur l'hôte, pas de navigateur par défaut changé. Linux : [test de bout en bout](#linux--test-de-bout-en-bout) en bash, dans un compte jetable. macOS : [en CI seulement](#macos--test-de-bout-en-bout).
 
 ## Prérequis
 
@@ -168,3 +168,13 @@ docker run --rm -v "$PWD:/src" -w /src mcr.microsoft.com/dotnet/sdk:8.0 bash -c 
 Résultats dans `results/linux-<horodatage>/` : `report.txt`, `install.txt`, `uninstall.txt`, `context-menu*.txt`, `fakebrowser.jsonl`, sortie de chaque cas. En cas d'échec (ou avec `--keep`), le compte jetable est conservé et son chemin affiché.
 
 Pas de serveur X : `xdg-open` veut seulement une variable `DISPLAY` (`:99` par défaut), rien ne s'y connecte. Les cas `gio` sont ignorés si `gio` (`libglib2.0-bin`) manque. KDE (`kde-open`) n'est pas simulé.
+
+## macOS : test de bout en bout
+
+`macos/e2e.sh` (bash) tourne sur `macos-latest`, après les tests unitaires du même job, par utilisateur puis `--all-users`. **En CI seulement** (il refuse de démarrer sans `CI=true`) : LaunchServices ne connaît que le vrai compte, le script y remplace `config.json`, change le navigateur par défaut et répond à la confirmation du système.
+
+- **Appelants :** des applets AppleScript (`Postman.app`, `Code.app`, `Unknown.app`), avec chacun son identifiant, qui ouvrent l'URL par `NSWorkspace` et restent ouverts 3 s. Ce sont de vrais expéditeurs d'Apple Events.
+- **Navigateurs :** des scripts shell déclarés dans `browsers`, qui notent leurs arguments. La ligne entière est comparée.
+- **Étapes :** installation (`--no-default` ne change pas le navigateur par défaut), cas de routage, commande `open` (une puis deux URL), `--test`, `--register` avec la confirmation du système, lien ouvert par le navigateur par défaut, `--set-app` sur un `.app`, désinstallation, puis réinstallation : macOS a retenu le choix du navigateur, rendu à Safari avant de tout retirer. Après chaque clic : processus terminé, aucun fichier autre que `config.json`.
+
+Résultats dans l'artefact `e2e-macos` : `report.txt`, `install.txt`, `register.txt`, `fakebrowser.tsv`…
