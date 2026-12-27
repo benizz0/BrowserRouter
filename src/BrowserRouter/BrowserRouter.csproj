@@ -31,6 +31,9 @@
     <EmbeddedResource Include="config.template.json" LogicalName="BrowserRouter.config.template.json" />
     <EmbeddedResource Include="config.template.linux.json" LogicalName="BrowserRouter.config.template.linux.json" />
     <EmbeddedResource Include="config.template.macos.json" LogicalName="BrowserRouter.config.template.macos.json" />
+    <!-- Modèle du workflow Automator écrit par la commande add-context-menu sous macOS (FinderAction). -->
+    <EmbeddedResource Include="FinderAction.Info.plist" LogicalName="BrowserRouter.FinderAction.Info.plist" />
+    <EmbeddedResource Include="FinderAction.document.wflow" LogicalName="BrowserRouter.FinderAction.document.wflow" />
   </ItemGroup>
 
 </Project>

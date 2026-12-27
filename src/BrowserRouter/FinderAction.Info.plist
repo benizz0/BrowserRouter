@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  ~/Library/Services/BrowserRouter.workflow/Contents/Info.plist, écrit par la commande add-context-menu de browserrouter.
+  CFBundleIdentifier = FinderAction.Identifier : seul un workflow qui le porte est remplacé ou supprimé.
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>io.github.benizz0.browserrouter.finder-action</string>
+  <key>CFBundleName</key>
+  <string>BrowserRouter</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+  <key>NSServices</key>
+  <array>
+    <dict>
+      <!-- Avec une icône, macOS range l'entrée dans « Actions rapides ». -->
+      <key>NSBackgroundColorName</key>
+      <string>background</string>
+      <key>NSIconName</key>
+      <string>NSActionTemplate</string>
+      <key>NSMenuItem</key>
+      <dict>
+        <key>default</key>
+        <string>BrowserRouter</string>
+      </dict>
+      <key>NSMessage</key>
+      <string>runWorkflowAsService</string>
+      <key>NSRequiredContext</key>
+      <dict>
+        <key>NSApplicationIdentifier</key>
+        <string>com.apple.finder</string>
+      </dict>
+      <!-- Applications seulement : l'entrée n'apparaît pas sur les autres fichiers. -->
+      <key>NSSendFileTypes</key>
+      <array>
+        <string>com.apple.application-bundle</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

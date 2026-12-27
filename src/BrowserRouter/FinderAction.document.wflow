@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  ~/Library/Services/BrowserRouter.workflow/Contents/document.wflow, écrit par la commande add-context-menu de
+  browserrouter : une seule action Automator, « Exécuter un script AppleScript ». Les champs entre accolades doubles
+  sont remplacés par FinderAction.Document (jamais en citer un ici : il serait remplacé aussi).
+-->
+<plist version="1.0">
+<dict>
+  <key>AMApplicationBuild</key>
+  <string>523</string>
+  <key>AMApplicationVersion</key>
+  <string>2.10</string>
+  <key>AMDocumentVersion</key>
+  <string>2</string>
+  <key>actions</key>
+  <array>
+    <dict>
+      <key>action</key>
+      <dict>
+        <key>AMAccepts</key>
+        <dict>
+          <key>Container</key>
+          <string>List</string>
+          <key>Optional</key>
+          <true/>
+          <key>Types</key>
+          <array>
+            <string>com.apple.applescript.object</string>
+          </array>
+        </dict>
+        <key>AMActionVersion</key>
+        <string>1.0.2</string>
+        <key>AMApplication</key>
+        <array>
+          <string>Automator</string>
+        </array>
+        <key>AMParameterProperties</key>
+        <dict>
+          <key>source</key>
+          <dict/>
+        </dict>
+        <key>AMProvides</key>
+        <dict>
+          <key>Container</key>
+          <string>List</string>
+          <key>Types</key>
+          <array>
+            <string>com.apple.applescript.object</string>
+          </array>
+        </dict>
+        <key>ActionBundlePath</key>
+        <string>/System/Library/Automator/Run AppleScript.action</string>
+        <key>ActionName</key>
+        <string>Run AppleScript</string>
+        <key>ActionParameters</key>
+        <dict>
+          <key>source</key>
+          <string>on run {input, parameters}
+	set routerPath to {{router}}
+	set menuLabels to {{labels}}
+	set menuArguments to {{arguments}}
+	if (count of input) is 0 then return input
+
+	if (count of input) is 1 then
+		set target to do shell script "/usr/bin/basename " &amp; quoted form of (POSIX path of (item 1 of input)) &amp; " .app"
+	else
+		set target to ((count of input) as text) &amp; " applications"
+	end if
+	try
+		tell current application to activate
+	end try
+	set picked to choose from list menuLabels with title "BrowserRouter" with prompt "Ouvrir les liens de " &amp; target &amp; " avec :"
+	if picked is false then return input
+
+	-- Codes des caractères : comparés directement, « Work » et « work » seraient égaux.
+	set chosen to ""
+	repeat with i from 1 to count of menuLabels
+		if (id of (item i of menuLabels)) is (id of (item 1 of picked)) then set chosen to item i of menuArguments
+	end repeat
+	if chosen is "" then return input
+
+	repeat with selectedItem in input
+		try
+			do shell script quoted form of routerPath &amp; " --set-app " &amp; quoted form of (POSIX path of selectedItem) &amp; " " &amp; chosen
+		on error errorMessage
+			display alert "BrowserRouter" message errorMessage as critical
+		end try
+	end repeat
+	return input
+end run</string>
+        </dict>
+        <key>BundleIdentifier</key>
+        <string>com.apple.Automator.RunScript</string>
+        <key>CFBundleVersion</key>
+        <string>1.0.2</string>
+        <key>CanShowSelectedItemsWhenRun</key>
+        <false/>
+        <key>CanShowWhenRun</key>
+        <true/>
+        <key>Category</key>
+        <array>
+          <string>AMCategoryUtilities</string>
+        </array>
+        <key>Class Name</key>
+        <string>RunScriptAction</string>
+        <key>InputUUID</key>
+        <string>5E0F6E0C-6C0B-4C2B-9C55-0B5B7A1D1701</string>
+        <key>Keywords</key>
+        <array>
+          <string>Run</string>
+        </array>
+        <key>OutputUUID</key>
+        <string>5E0F6E0C-6C0B-4C2B-9C55-0B5B7A1D1702</string>
+        <key>UUID</key>
+        <string>5E0F6E0C-6C0B-4C2B-9C55-0B5B7A1D1703</string>
+        <key>UnlocalizedApplications</key>
+        <array>
+          <string>Automator</string>
+        </array>
+        <key>arguments</key>
+        <dict/>
+        <key>isViewVisible</key>
+        <integer>1</integer>
+        <key>location</key>
+        <string>309.000000:253.000000</string>
+        <key>nibPath</key>
+        <string>/System/Library/Automator/Run AppleScript.action/Contents/Resources/Base.lproj/main.nib</string>
+      </dict>
+      <key>isViewVisible</key>
+      <integer>1</integer>
+    </dict>
+  </array>
+  <key>connectors</key>
+  <dict/>
+  <key>workflowMetaData</key>
+  <dict>
+    <key>serviceApplicationBundleID</key>
+    <string>com.apple.finder</string>
+    <key>serviceApplicationPath</key>
+    <string>/System/Library/CoreServices/Finder.app</string>
+    <key>serviceInputTypeIdentifier</key>
+    <string>com.apple.Automator.fileSystemObject</string>
+    <key>serviceOutputTypeIdentifier</key>
+    <string>com.apple.Automator.nothing</string>
+    <key>serviceProcessesInput</key>
+    <integer>0</integer>
+    <key>workflowTypeIdentifier</key>
+    <string>com.apple.Automator.servicesMenu</string>
+  </dict>
+</dict>
+</plist>

@@ -49,7 +49,8 @@ internal static class Commands
                                                   (Linux : exécutable ou lanceur .desktop ; macOS : .app)
           browserrouter --set-app "<exe|lnk>" --none  supprime cette règle
           browserrouter --add-context-menu           crée ou rafraîchit le menu « BrowserRouter » du clic droit
-                                                  sur les .exe et .lnk (HKCU ; Linux : Dolphin et Nautilus)
+                                                  sur les .exe et .lnk (HKCU ; Linux : Dolphin et Nautilus ;
+                                                  macOS : action rapide du Finder sur les .app)
           browserrouter --remove-context-menu        supprime ce menu
           browserrouter --add-modern-context-menu    crée ou rafraîchit la liste du menu moderne de Windows 11
                                                   (HKCU ; package installé par build\install.ps1
@@ -155,7 +156,9 @@ internal static class Commands
             return add ? AddContextMenu() : RemoveContextMenu();
         if (OperatingSystem.IsLinux())
             return add ? AddContextMenuLinux() : RemoveContextMenuLinux();
-        return NotSupported(args[0], "Windows et Linux");
+        if (OperatingSystem.IsMacOS())
+            return add ? AddContextMenuMac() : RemoveContextMenuMac();
+        return NotSupported(args[0], "Windows, Linux et macOS");
     }
 
     [SupportedOSPlatform("windows")]
@@ -366,10 +369,12 @@ internal static class Commands
     private static CommandResult UnregisterMac(string bundle)
     {
         bool wasDefault = AppBundle.IsDefaultBrowser();
+        bool hadMenu = RemoveFinderAction();
+        string menu = hadMenu ? " Menu contextuel supprimé." : "";
         if (!AppBundle.Unregister(bundle))
-            return new CommandResult(1, $"LaunchServices n'a pas retiré {bundle}.");
+            return new CommandResult(1, $"LaunchServices n'a pas retiré {bundle}.{menu}");
 
-        var text = new StringBuilder().Append($"Enregistrement BrowserRouter supprimé ({bundle}).");
+        var text = new StringBuilder().Append($"Enregistrement BrowserRouter supprimé ({bundle}).{menu}");
         if (wasDefault)
         {
             text.AppendLine()
@@ -616,6 +621,49 @@ internal static class Commands
         return new CommandResult(0, removed > 0
             ? $"Menu contextuel BrowserRouter supprimé ({removed} fichier(s), Dolphin et Nautilus)."
             : "Aucun menu contextuel BrowserRouter à supprimer.");
+    }
+
+    /// <summary>macOS : action rapide « BrowserRouter » du Finder sur les .app (service Automator de l'utilisateur).</summary>
+    [SupportedOSPlatform("macos")]
+    private static CommandResult AddContextMenuMac()
+    {
+        string exePath = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'exécutable introuvable.");
+        string directory = FinderAction.UserServicesDirectory;
+        List<ContextMenuBrowser> browsers = ContextMenu.DiscoverBrowsers(TryLoadConfig());
+        if (FinderAction.Install(directory, exePath, FinderAction.BuildEntries(browsers)) is not string path)
+        {
+            return new CommandResult(1,
+                $"{directory}/{FinderAction.BundleName} n'a pas été créé par BrowserRouter : laissé tel quel, aucun menu écrit.");
+        }
+        FinderAction.NotifyServices();
+
+        var text = new StringBuilder()
+            .AppendLine("Action rapide BrowserRouter ajoutée au Finder :")
+            .AppendLine($"  {path}")
+            .AppendLine("Clic droit sur une application, puis Actions rapides (ou Services) > BrowserRouter.")
+            .AppendLine("Si elle n'apparaît pas : clic droit > Actions rapides > Personnaliser, et la cocher.")
+            .AppendLine();
+        if (browsers.Count == 0)
+            text.AppendLine("Aucun navigateur trouvé : seule l'entrée « Aucune règle » est proposée.");
+        foreach (ContextMenuBrowser browser in browsers)
+            text.AppendLine($"  {ContextMenu.DisplayName(browser.Browser.Name)} : {browser.Profiles.Count} profil(s)");
+        return new CommandResult(0, text.AppendLine()
+            .Append("Après l'ajout d'un profil ou d'un navigateur, ou un déplacement de l'application, relancer --add-context-menu.")
+            .ToString());
+    }
+
+    [SupportedOSPlatform("macos")]
+    private static CommandResult RemoveContextMenuMac() => new(0, RemoveFinderAction()
+        ? "Action rapide BrowserRouter supprimée du Finder."
+        : "Aucune action rapide BrowserRouter à supprimer.");
+
+    [SupportedOSPlatform("macos")]
+    private static bool RemoveFinderAction()
+    {
+        bool removed = FinderAction.Remove(FinderAction.UserServicesDirectory);
+        if (removed)
+            FinderAction.NotifyServices();
+        return removed;
     }
 
     /// <summary>
