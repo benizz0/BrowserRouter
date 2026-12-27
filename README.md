@@ -97,7 +97,7 @@ build/install.sh --all-users     # machine : /usr/local/bin (sudo)
 
 ## macOS
 
-macOS 12 ou plus récent, Apple Silicon ou Intel (les tests automatiques ne tournent que sur Apple Silicon). Prérequis pour compiler : SDK .NET 8 et outils de ligne de commande Xcode (`xcode-select --install`).
+macOS 12 ou plus récent, Apple Silicon ou Intel (les tests automatiques tournent sur les deux). Prérequis pour compiler : SDK .NET 8 et outils de ligne de commande Xcode (`xcode-select --install`).
 
 ```bash
 git clone https://github.com/benizz0/BrowserRouter.git
@@ -366,7 +366,8 @@ simulation/               Windows Sandbox : templates .wsb, scripts, scénarios,
 - **Windows 11 24H2+ :** un navigateur enregistré seulement dans HKCU n'apparaît pas dans Paramètres > Applications par défaut, même si le shell le reconnaît. D'où `install.ps1 -AllUsers`. Même constat ailleurs : [LibrePhotos #3070](https://github.com/LibrePhotos/librephotos/pull/3070).
 
 - **Linux, Flatpak et Snap :** ces applications ouvrent les liens par `xdg-desktop-portal` ou `snapd`. L'appelant réel est perdu : seules les règles `urlContains` s'appliquent à elles.
-- **Linux, GNOME et `gio` :** sous GNOME, `xdg-open` passe par `gio open`, et GLib lance le `.desktop` par un double fork : `browserrouter` est aussitôt rattaché à `systemd --user` (ou `init`), l'appelant est toujours perdu. Une application GTK qui ouvre le lien elle-même (même code GLib) est a priori dans le même cas. Seules les règles `urlContains` et la cible par défaut s'appliquent alors. Le `xdg-open` générique (sans bureau détecté) lance la ligne `Exec` lui-même et garde la chaîne. KDE (`kde-open`) n'est pas encore vérifié.
+- **Linux, GNOME et `gio` :** sous GNOME, `xdg-open` passe par `gio open`, et GLib lance le `.desktop` par un double fork : `browserrouter` est aussitôt rattaché à `systemd --user` (ou `init`), l'appelant est toujours perdu. Une application GTK qui ouvre le lien elle-même (même code GLib) est a priori dans le même cas. Seules les règles `urlContains` et la cible par défaut s'appliquent alors. Le `xdg-open` générique (sans bureau détecté) lance la ligne `Exec` lui-même et garde la chaîne.
+- **Linux, KDE (`kde-open`) :** avec Plasma 6, KDE confie le lancement à `systemd --user` : l'appelant est perdu, comme sous GNOME, et seules les règles `urlContains` et la cible par défaut s'appliquent. Avec Plasma 5, `kde-open5` lance `browserrouter` lui-même, mais se ferme aussitôt : l'appelant est retrouvé la plupart du temps, sans garantie. Vérifié avec les outils de KDE et une session `systemd --user`, sans bureau Plasma complet.
 - **Linux, intermédiaire déjà terminé :** si `xdg-open` ou un autre intermédiaire se ferme avant la lecture de `/proc`, le noyau rattache `browserrouter` à `systemd --user` ou à `init` : l'appelant est perdu pour ce clic.
 - **Linux, chemin avec espaces :** le `xdg-open` générique découpe la ligne `Exec` aux espaces, sans tenir compte des guillemets. Installer `browserrouter` dans un dossier sans espace (`~/.local/bin`, `/usr/local/bin`).
 - **Linux, applications interprétées :** une application en Python, Java… a pour nom celui de l'interpréteur (`python3`, `java`). Utiliser une règle `urlContains`, ou le chemin complet si l'interpréteur lui est propre.

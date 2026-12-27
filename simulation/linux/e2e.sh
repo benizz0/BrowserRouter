@@ -272,16 +272,22 @@ while IFS= read -r case_json; do
         if [ "$(line_count)" -gt "$before" ]; then entry=$(tail -n 1 "$FAKECHROME_LOG"); break; fi
         sleep 0.2
     done
-    PROFILE_SEEN="" exe=""
+    PROFILE_SEEN="" exe="" note=""
     if [ -z "$entry" ]; then
         fail "fake browser was not started"
     else
         exe=$(jq -r '.exe | split("/") | last' <<< "$entry")
         mapfile -t browser_args < <(jq -r '.args[]' <<< "$entry")
+        # KDE : selon sa version, le parent du routeur est systemd, ou kde-open qui se ferme aussitôt. Appelant alors
+        # inconnu : seule la cible par défaut est acceptée en plus, et le rapport le dit.
+        lost=$(get .expectProfileIfCallerLost)
+        if [ -n "$lost" ] && printf '%s\n' "${browser_args[@]}" | grep -qxF -- "--profile-directory=$lost"; then
+            want_profile=$lost note=" (caller lost)"
+        fi
         check_browser_args "$exe" "$url" "$want_exe" "$want_profile" "$want_private" "${browser_args[@]}"
     fi
     check_privacy
-    result "$name" "$mode ${exe:-} profile=$PROFILE_SEEN"
+    result "$name" "$mode ${exe:-} profile=$PROFILE_SEEN$note"
 done < <(jq -c '.cases[]' "$SCENARIO")
 
 # Chrome et Edge installés mais impossibles à lancer (format d'exécutable invalide) : tout autre navigateur installé

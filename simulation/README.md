@@ -139,7 +139,7 @@ En mode `dryrun`, on vérifie à la place que la sortie de `--test` (lue par un 
 
 ## Linux : test de bout en bout
 
-`linux/e2e.sh` (bash) est l'équivalent du scénario `Basic`, sans sandbox : tout se passe dans un compte jetable sous `/tmp` (`HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_DATA_DIRS`, `PATH` isolés), le vrai compte n'est pas touché. La CI le lance sur `ubuntu-latest` (job `End-to-end (Linux)`), par utilisateur puis `--all-users`.
+`linux/e2e.sh` (bash) est l'équivalent du scénario `Basic`, sans sandbox : tout se passe dans un compte jetable sous `/tmp` (`HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_DATA_DIRS`, `PATH` isolés), le vrai compte n'est pas touché. La CI le lance sur `ubuntu-latest` et `ubuntu-24.04-arm` (jobs `End-to-end`), par utilisateur puis `--all-users`.
 
 ```bash
 sudo apt install clang zlib1g-dev xdg-utils libglib2.0-bin desktop-file-utils jq   # Debian / Ubuntu
@@ -159,6 +159,7 @@ docker run --rm -v "$PWD:/src" -w /src mcr.microsoft.com/dotnet/sdk:8.0 bash -c 
 2. **Cas** de `scenarios/linux.json` (même format que `basic.json`, `{{FAKEBIN}}` remplacé par le dossier des faux navigateurs) : `SimHelper` renommé `Postman`, `code`, `Unknown` joue l'appelant ; `google-chrome`, `microsoft-edge`, `firefox` sont des copies de `SimHelper` qui notent leurs arguments. Modes :
    - `xdg-open` : `call --xdg-open <url>`, xdg-open générique (pas de bureau détecté) qui lance la ligne `Exec` du `.desktop` par défaut ;
    - `gio` : idem avec `XDG_CURRENT_DESKTOP=GNOME`, donc `xdg-open` → `gio open` ;
+   - `kde` et `kde-systemd` : idem avec `XDG_CURRENT_DESKTOP=KDE`, donc `xdg-open` → `kde-open` (vrais outils KDE, sans écran), sur un bus D-Bus privé (KDE lance le routeur lui-même) ou sur celui de la session `systemd --user` (comme sous Plasma). KDE peut perdre l'appelant : `expectProfileIfCallerLost` donne le profil accepté dans ce cas, et le rapport affiche `(caller lost)` ;
    - `sh` : `call --sh <browserrouter> <url>`, via `/bin/sh -c` ; `exec` : enfant direct ; `dryrun` : `browserrouter --test`.
    
    Mêmes vérifications que sous Windows, et aucun fichier autre que `config.json` dans `~/.config/BrowserRouter`.
@@ -167,7 +168,7 @@ docker run --rm -v "$PWD:/src" -w /src mcr.microsoft.com/dotnet/sdk:8.0 bash -c 
 
 Résultats dans `results/linux-<horodatage>/` : `report.txt`, `install.txt`, `uninstall.txt`, `context-menu*.txt`, `fakebrowser.jsonl`, sortie de chaque cas. En cas d'échec (ou avec `--keep`), le compte jetable est conservé et son chemin affiché.
 
-Pas de serveur X : `xdg-open` veut seulement une variable `DISPLAY` (`:99` par défaut), rien ne s'y connecte. Les cas `gio` sont ignorés si `gio` (`libglib2.0-bin`) manque. KDE (`kde-open`) n'est pas simulé.
+Pas de serveur X : `xdg-open` veut seulement une variable `DISPLAY` (`:99` par défaut), rien ne s'y connecte. Les cas `gio` sont ignorés si `gio` (`libglib2.0-bin`) manque. Les cas `kde` et `kde-systemd` sont ignorés sans `kde-open` (`kde-cli-tools`), `dbus-run-session` (`dbus-daemon`) ou bus `systemd --user`.
 
 ## Vrais navigateurs
 
@@ -175,10 +176,10 @@ Pas de serveur X : `xdg-open` veut seulement une variable `DISPLAY` (`:99` par d
 
 ## macOS : test de bout en bout
 
-`macos/e2e.sh` (bash) tourne sur `macos-latest`, après les tests unitaires du même job, par utilisateur puis `--all-users`. **En CI seulement** (il refuse de démarrer sans `CI=true`) : LaunchServices ne connaît que le vrai compte, le script y remplace `config.json`, change le navigateur par défaut et répond à la confirmation du système.
+`macos/e2e.sh` (bash) tourne sur `macos-latest` (Apple Silicon) et `macos-15-intel`, après les tests unitaires du même job, par utilisateur puis `--all-users`. **En CI seulement** (il refuse de démarrer sans `CI=true`) : LaunchServices ne connaît que le vrai compte, le script y remplace `config.json`, change le navigateur par défaut et répond à la confirmation du système.
 
 - **Appelants :** des applets AppleScript (`Postman.app`, `Code.app`, `Unknown.app`), avec chacun son identifiant, qui ouvrent l'URL par `NSWorkspace` et restent ouverts 3 s. Ce sont de vrais expéditeurs d'Apple Events.
 - **Navigateurs :** des scripts shell déclarés dans `browsers`, qui notent leurs arguments. La ligne entière est comparée.
 - **Étapes :** installation (`--no-default` ne change pas le navigateur par défaut), cas de routage, commande `open` (une puis deux URL), `--test`, `--register` avec la confirmation du système, lien ouvert par le navigateur par défaut, `--set-app` sur un `.app`, action rapide du Finder (choisie dans les menus du vrai Finder, puis cible choisie dans la liste affichée), désinstallation, puis réinstallation : macOS a retenu le choix du navigateur, rendu à Safari avant de tout retirer. Après chaque clic : processus terminé, aucun fichier autre que `config.json`.
 
-Résultats dans l'artefact `e2e-macos` : `report.txt`, `install.txt`, `register.txt`, `fakebrowser.tsv`…
+Résultats dans les artefacts `e2e-macos-latest` et `e2e-macos-15-intel` : `report.txt`, `install.txt`, `register.txt`, `fakebrowser.tsv`…
