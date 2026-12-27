@@ -40,6 +40,12 @@ jobs:
             name: Build, tests & end-to-end (macOS)
             test: true
             e2e-macos: true
+            rid: osx-arm64
+          - os: macos-15-intel
+            name: Build, tests & end-to-end (macOS Intel)
+            test: true
+            e2e-macos: true
+            rid: osx-x64
     steps:
       - uses: actions/checkout@v4
 
@@ -71,13 +77,13 @@ jobs:
       - name: End-to-end, all-users install
         if: matrix.e2e-macos
         timeout-minutes: 8
-        run: simulation/macos/e2e.sh --binary publish/aot-osx-arm64/browserrouter --all-users --results simulation/results/all-users
+        run: simulation/macos/e2e.sh --binary publish/aot-${{ matrix.rid }}/browserrouter --all-users --results simulation/results/all-users
 
       - name: Upload end-to-end results
         if: always() && matrix.e2e-macos
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-macos
+          name: e2e-${{ matrix.os }}
           path: simulation/results/
           if-no-files-found: ignore
 
@@ -92,9 +98,17 @@ jobs:
   # Bout en bout Linux (équivalent du scénario Basic de la Windows Sandbox) : install.sh dans un HOME jetable,
   # clics par xdg-open / gio vers de faux navigateurs, désinstallation. Par utilisateur, puis --all-users (sudo).
   e2e-linux:
-    name: End-to-end (Linux)
-    runs-on: ubuntu-latest
+    name: End-to-end (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: Linux
+          - os: ubuntu-24.04-arm
+            name: Linux ARM64
     steps:
       - uses: actions/checkout@v4
 
@@ -103,7 +117,7 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Install prerequisites
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang zlib1g-dev xdg-utils libglib2.0-bin desktop-file-utils jq
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang zlib1g-dev xdg-utils libglib2.0-bin desktop-file-utils jq kde-cli-tools dbus-daemon
 
       - name: Per-user install
         run: simulation/linux/e2e.sh --results simulation/results/user
@@ -115,6 +129,55 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-linux
+          name: e2e-${{ matrix.os }}
           path: simulation/results/
+          if-no-files-found: ignore
+
+  # Vrais Chrome, Edge et Firefox des machines GitHub, avec l'exe livré (Native AOT) : le lien arrive-t-il, dans le bon
+  # profil ? Les autres tests de bout en bout ne vérifient que les arguments, avec de faux navigateurs.
+  real-browsers:
+    name: Real browsers (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+            rid: win-x64
+            exe: browserrouter.exe
+          - os: ubuntu-latest
+            name: Linux
+            rid: linux-x64
+            exe: browserrouter
+            run: xvfb-run -a
+          - os: macos-latest
+            name: macOS
+            rid: osx-arm64
+            exe: browserrouter
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install prerequisites
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang zlib1g-dev xvfb xauth
+
+      - name: Publish (Native AOT)
+        run: dotnet publish src/BrowserRouter/BrowserRouter.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true -warnaserror -o publish/router
+
+      - name: Open links in real browsers
+        shell: bash
+        run: ${{ matrix.run }} pwsh -NoProfile -File simulation/real-browsers.ps1 -Router publish/router/${{ matrix.exe }}
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-browsers-${{ matrix.os }}
+          path: simulation/results/real-browsers/report.txt
           if-no-files-found: ignore
