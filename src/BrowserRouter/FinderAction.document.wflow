@@ -135,6 +135,27 @@ end run</string>
   <dict/>
   <key>workflowMetaData</key>
   <dict>
+    <key>applicationBundleID</key>
+    <string>com.apple.finder</string>
+    <key>applicationBundleIDsByPath</key>
+    <dict>
+      <key>/System/Library/CoreServices/Finder.app</key>
+      <string>com.apple.finder</string>
+    </dict>
+    <key>applicationPath</key>
+    <string>/System/Library/CoreServices/Finder.app</string>
+    <key>applicationPaths</key>
+    <array>
+      <string>/System/Library/CoreServices/Finder.app</string>
+    </array>
+    <key>inputTypeIdentifier</key>
+    <string>com.apple.Automator.fileSystemObject</string>
+    <key>outputTypeIdentifier</key>
+    <string>com.apple.Automator.nothing</string>
+    <key>presentationMode</key>
+    <integer>15</integer>
+    <key>processesInput</key>
+    <integer>0</integer>
     <key>serviceApplicationBundleID</key>
     <string>com.apple.finder</string>
     <key>serviceApplicationPath</key>
@@ -144,6 +165,10 @@ end run</string>
     <key>serviceOutputTypeIdentifier</key>
     <string>com.apple.Automator.nothing</string>
     <key>serviceProcessesInput</key>
+    <integer>0</integer>
+    <key>systemImageName</key>
+    <string>NSActionTemplate</string>
+    <key>useAutomaticInputType</key>
     <integer>0</integer>
     <key>workflowTypeIdentifier</key>
     <string>com.apple.Automator.servicesMenu</string>

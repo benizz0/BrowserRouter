@@ -363,6 +363,20 @@ function run(argv) {
   throw new Error('liste introuvable ; fenêtres : ' + seen.join(' | '));
 }
 SCRIPT
+# Après un échec : processus et journal d'Automator, puis le même workflow lancé par la commande automator.
+diagnose_finder_action() { # application
+    local runner
+    {
+        ps axo pid,etime,command | grep -iE 'automator|workflow' | grep -v grep || true
+        with_timeout 60 log show --last 2m --style compact --info --predicate \
+            'process CONTAINS[c] "automator" OR process CONTAINS[c] "workflow" OR eventMessage CONTAINS "BrowserRouter.workflow"' || true
+    } > "$RESULTS/finder-action-$1.log" 2>&1
+    with_timeout 20 automator -v -i "$CALLERS/$1.app" "$WORKFLOW" > "$RESULTS/finder-action-$1-automator.txt" 2>&1 &
+    runner=$!
+    sleep 12
+    screencapture -x "$RESULTS/finder-action-$1-automator.png" 2>/dev/null || true
+    wait "$runner" || true
+}
 finder_action() { # application, libellé
     local service picked
     with_timeout 70 osascript -l JavaScript "$WORK/service.js" "$CALLERS/$1.app" >> "$RESULTS/finder-action.txt" 2>&1 &
@@ -370,6 +384,7 @@ finder_action() { # application, libellé
     picked=$(with_timeout 60 osascript -l JavaScript "$WORK/pick.js" "$2" 2>&1) || {
         fail "list: $picked"
         screencapture -x "$RESULTS/finder-action-$1.png" 2>/dev/null || true
+        diagnose_finder_action "$1"
     }
     echo "$picked" >> "$RESULTS/finder-action.txt"
     wait "$service" || fail "service failed (see finder-action.txt)"
