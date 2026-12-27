@@ -171,10 +171,15 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang zlib1g-dev xvfb xauth
 
-      # Image des runners : l'auxiliaire du bac à sable d'Edge a perdu les droits posés par son paquet, Edge refuse de démarrer.
-      - name: Restore the Edge sandbox helper mode
+      # Image des runners : l'auxiliaire du bac à sable d'Edge a perdu les droits posés par son paquet, Edge refuse de
+      # démarrer. Et au tout premier lancement, l'écran de bienvenue d'Edge remplace la page demandée.
+      - name: Prepare Edge
         if: runner.os == 'Linux'
-        run: f=/opt/microsoft/msedge/msedge-sandbox; if [ -e $f ]; then ls -l $f; sudo chown root:root $f; sudo chmod 4755 $f; fi
+        run: |
+          sudo chown root:root /opt/microsoft/msedge/msedge-sandbox
+          sudo chmod 4755 /opt/microsoft/msedge/msedge-sandbox
+          sudo mkdir -p /etc/opt/edge/policies/managed
+          echo '{ "HideFirstRunExperience": true }' | sudo tee /etc/opt/edge/policies/managed/browserrouter-ci.json
 
       - name: Publish (Native AOT)
         run: dotnet publish src/BrowserRouter/BrowserRouter.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true -warnaserror -o publish/router
