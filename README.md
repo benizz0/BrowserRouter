@@ -111,7 +111,7 @@ build/install.sh --all-users     # pour tous : /Applications (sudo pour la copie
 3. **Sans Chrome sur ce Mac :** mettre un navigateur installé dans `default` (`browserrouter --config`), sinon aucun lien sans règle ne s'ouvre.
 4. **Profils, règles, vérification :** `browserrouter --list-profiles firefox`, `--config`, `--test "<url>"` dans un terminal.
 
-**Désinstallation :** `build/install.sh --uninstall` (`--all-users --uninstall`). L'application, le lien et l'enregistrement sont retirés ; choisir ensuite un autre navigateur dans la page de Réglages ouverte. La configuration est conservée.
+**Désinstallation :** `build/install.sh --uninstall` (`--all-users --uninstall`). L'application, le lien et l'enregistrement sont retirés ; choisir ensuite un autre navigateur dans la page de Réglages ouverte. macOS retient sinon le choix de BrowserRouter : une réinstallation le remet aussitôt par défaut, sans confirmation, même avec `--no-default`. La configuration est conservée.
 
 - **Pas de notarisation :** l'application est faite pour le Mac qui l'a construite. Copiée sur un autre Mac, Gatekeeper la bloque.
 - **Configuration :** `~/Library/Application Support/BrowserRouter/config.json`, même format que sous Windows, avec un modèle aux exemples macOS.

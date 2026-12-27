@@ -147,7 +147,8 @@ make_caller Unknown com.example.unknown
 
 click() { # application, direct|default, url
     printf '%s\n%s\n' "$2" "$3" > "$REQUEST"
-    with_timeout 30 open -n -W "$CALLERS/$1.app" >> "$RESULTS/callers.txt" 2>&1 || fail "caller $1 failed (code $?)"
+    # Sans attendre la fin de l'applet : le cas est terminé dès que le navigateur est lancé et le routeur sorti.
+    with_timeout 30 open -n "$CALLERS/$1.app" >> "$RESULTS/callers.txt" 2>&1 || fail "caller $1 failed (code $?)"
 }
 
 # expect <nom> <ligne attendue, « | » pour séparer> <commande...> : lance la commande, compare le lancement noté.
@@ -244,13 +245,13 @@ check_privacy
 result test-command
 
 # --- 3. Navigateur par défaut ---
-# Confirmation du système : bouton dont le libellé contient BrowserRouter (accessibilité accordée à osascript sur
-# les machines GitHub).
+# press.js <texte> : confirmation du système, bouton dont le libellé contient ce texte (accessibilité accordée à
+# osascript sur les machines GitHub).
 cat > "$WORK/press.js" <<'SCRIPT'
 const se = Application('System Events');
 function attempt(f, fallback) { try { const v = f(); return v === null || v === undefined ? fallback : v; } catch (e) { return fallback; } }
-function run() {
-  const deadline = Date.now() + 30000;
+function run(argv) {
+  const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     for (const name of ['CoreServicesUIAgent', 'UserNotificationCenter']) {
       for (const p of attempt(() => se.processes.whose({ name: name })(), [])) {
@@ -258,7 +259,7 @@ function run() {
           for (const e of attempt(() => w.entireContents(), [])) {
             if (attempt(() => e.role(), '') !== 'AXButton') continue;
             const title = String(attempt(() => e.name(), '') || attempt(() => e.description(), ''));
-            if (title.includes('BrowserRouter')) { e.actions.byName('AXPress').perform(); return title; }
+            if (title.includes(argv[0])) { e.actions.byName('AXPress').perform(); return title; }
           }
         }
       }
@@ -270,9 +271,10 @@ function run() {
 SCRIPT
 with_timeout 60 "$ROUTER" --register > "$RESULTS/register.txt" 2>&1 &
 register=$!
-pressed=$(with_timeout 60 osascript -l JavaScript "$WORK/press.js" 2>&1 || true)
+pressed=$(with_timeout 60 osascript -l JavaScript "$WORK/press.js" BrowserRouter 2>&1 || true)
 wait "$register" || fail "--register failed (see register.txt)"
 until_true 15 is_default || { fail "default browser: $(default_browser) ; confirmation: $pressed"; screencapture -x "$RESULTS/register.png" 2>/dev/null || true; }
+case "$pressed" in *"introuvable"*) fail "no system confirmation" ;; esac
 result register "$pressed"
 
 U="https://example.com/from-default"
@@ -296,6 +298,18 @@ install_router --uninstall > "$RESULTS/uninstall.txt" 2>&1 || fail "install.sh -
 [ -f "$DATA_DIR/config.json" ] || fail "config.json removed"
 check_privacy
 result uninstall "default: $(default_browser)"
+
+# macOS retient le choix par identifiant, même sans l'application : le rendre à Safari, comme un utilisateur dans les
+# Réglages. Sinon BrowserRouter serait déjà le navigateur par défaut à l'installation suivante.
+cat > "$WORK/safari.js" <<'SCRIPT'
+ObjC.import('CoreServices');
+ObjC.bindFunction('LSSetDefaultHandlerForURLScheme', ['int', ['id', 'id']]);
+$.LSSetDefaultHandlerForURLScheme($('http'), $('com.apple.Safari'));
+SCRIPT
+with_timeout 40 osascript -l JavaScript "$WORK/safari.js" > "$RESULTS/safari.txt" 2>&1 &
+setter=$!
+with_timeout 40 osascript -l JavaScript "$WORK/press.js" Safari >> "$RESULTS/safari.txt" 2>&1 || true
+wait "$setter" || true
 
 echo "Résultat : $PASSED réussi(s), $FAILED échec(s). Rapport : $REPORT" | tee -a "$REPORT"
 [ "$FAILED" = 0 ]
