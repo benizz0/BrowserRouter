@@ -55,17 +55,30 @@ server_log="$results/server.log"
 failures=0
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'; }
 sent() { printf '%s\t%s\n' "$1" "$(now_ms)" >> "$results/sent.tsv"; }
-ok() { echo "OK    $*" | tee -a "$results/checks.txt"; }
-ko() { echo "ÉCHEC $*" | tee -a "$results/checks.txt"; failures=$((failures + 1)); }
-info() { echo "INFO  $*" | tee -a "$results/checks.txt"; }
+# Chaque ligne porte le temps écoulé : un blocage se situe d'un coup d'œil dans le journal du job.
+say() { printf '%4d s  %s\n' "$SECONDS" "$*" | tee -a "$results/checks.txt"; }
+ok() { say "OK    $*"; }
+ko() { say "ÉCHEC $*"; failures=$((failures + 1)); }
+info() { say "INFO  $*"; }
 # answer <question> <oui|non|indéterminé> <détail>
 answer() {
   local detail; detail="$(printf '%s' "$3" | tr '\t\n' '  ')"
   printf '%s\t%s\t%s\n' "$1" "$2" "$detail" >> "$results/answers.tsv"
-  echo "RÉP.  $1 : $2 ($detail)" | tee -a "$results/checks.txt"
+  say "RÉP.  $1 : $2 ($detail)"
 }
-shot() { screencapture -x "$results/shots/$1.png" 2>/dev/null || true; }
-with_timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+# Toute commande qui parle au système (open, screencapture, osascript) peut attendre une fenêtre que personne ne
+# fermera : toujours par with_timeout.
+# with_timeout <secondes> <commande…> : tue la commande au bout du délai (code 124).
+with_timeout() {
+  perl -e 'my $t = shift; my $p = fork; if (!$p) { exec @ARGV or exit 127 } $SIG{ALRM} = sub { kill 9, $p; exit 124 };
+           alarm $t; waitpid $p, 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
+}
+shots=1
+shot() {
+  [ "$shots" = 1 ] || return 0
+  with_timeout 10 screencapture -x "$results/shots/$1.png" 2>/dev/null || { shots=0; info "screencapture ne répond pas : plus de captures"; }
+}
+launch() { with_timeout 25 open "$@" || info "open sans réponse ou en échec : $*"; }
 url_of() { echo "$base/?case=$1"; }
 # until_true <secondes> <commande…>
 until_true() {
@@ -101,10 +114,10 @@ install_probe() {
   "$lsregister" -f "$app"
 }
 frontmost() {
-  osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js' 2>/dev/null || echo '?'
+  with_timeout 10 osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js' 2>/dev/null || echo '?'
 }
 default_handler() {
-  osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("https://example.com/")).path.js' 2>/dev/null || echo '?'
+  with_timeout 10 osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("https://example.com/")).path.js' 2>/dev/null || echo '?'
 }
 
 cleanup() {
@@ -216,8 +229,14 @@ const commands = {
 
 function run(argv) { return commands[argv[0]](...argv.slice(1)); }
 JS
-ui() { with_timeout 90 osascript -l JavaScript "$work/ui.js" "$@"; }
-dump_ui() { { echo "=== $1 : $2"; ui dump "$2" 2>&1 || true; echo; } >> "$results/ui.txt"; }
+ui() { with_timeout 60 osascript -l JavaScript "$work/ui.js" "$@"; }
+dump_ui() { { echo "=== $1 : $2"; with_timeout 20 osascript -l JavaScript "$work/ui.js" dump "$2" 2>&1 || true; echo; } >> "$results/ui.txt"; }
+# diagnose <cas> <processus> : capture, fenêtres (y compris une demande du système) et processus.
+diagnose() {
+  shot "$1"
+  dump_ui "$1" "$2"; dump_ui "$1" CoreServicesUIAgent; dump_ui "$1" UserNotificationCenter
+  { echo "=== $1"; ps -axo pid,ppid,etime,command | grep -iE "chrome|firefox|coreservicesui|usernotificationcenter|BrowserRouterProbe" | grep -v grep | cut -c1-200 || true; } >> "$results/ps.txt"
+}
 
 # Premier maillon de senderChain pour un cas : « exécutable<TAB>bundle id<TAB>PID ».
 sender_of() {
@@ -237,7 +256,7 @@ info "macOS $(sw_vers -productVersion) ($(uname -m))"
 echo '<!doctype html><title>BrowserRouter 7a</title><h1>BrowserRouter 7a</h1>' > "$results/www/index.html"
 python3 -u -m http.server "$port" --bind 127.0.0.1 --directory "$results/www" > /dev/null 2> "$server_log" &
 server_pid=$!
-until_true 15 curl -fsS -o /dev/null "$base/?case=ready" || { ko "serveur local injoignable"; exit 1; }
+until_true 15 curl -fs -o /dev/null "$base/?case=ready" || { ko "serveur local injoignable"; exit 1; }
 rm -rf "$log_dir"
 defaults delete "$bundle_id" >/dev/null 2>&1 || true
 install_probe
@@ -245,7 +264,7 @@ install_probe
 # relay <cas> : envoie l'URL du cas à la sonde, qui la relaie au navigateur réglé par forward_to.
 relay() {
   sent "$1"
-  open -a "$app" "$(url_of "$1")"
+  launch -a "$app" "$(url_of "$1")"
   until_true 20 probe_got "$1" || { ko "$1 : la sonde n'a pas reçu l'événement"; return 1; }
 }
 
@@ -276,14 +295,15 @@ readable() { profiles_with "$1" "$2" > "$work/profiles"; }
 
 # browse <processus> <cas> : relaie l'URL, attend la page, note l'état du navigateur à ce moment-là.
 browse() {
-  relay "$2" || return 0
+  info "$2 : envoi"
+  relay "$2" || { diagnose "$2" "$1"; return 0; }
   if until_true 20 page_loaded "$2"; then
     sleep 1
     echo "processus : $(count_running "$1") ; au premier plan : $(frontmost)" > "$work/$2.state"
+    shot "$2"
   else
-    dump_ui "$2" "$1"
+    diagnose "$2" "$1"
   fi
-  shot "$2"
 }
 
 # judge <chrome|firefox> <cas> <question> <profil attendu, ou vide : aucun historique> [<cas témoin>]
@@ -309,15 +329,24 @@ judge() {
 
 test_chrome() {
   [ -x "$chrome" ] || { info "Chrome absent : cas ignorés"; return 0; }
-  info "$("$chrome" --version | sed 's/ *$//')"
+  info "$(with_timeout 20 "$chrome" --version | sed 's/ *$//')"
   stop_app "Google Chrome"
   # Premier lancement, comme depuis le Dock : crée le profil Default, sans l'assistant de démarrage.
-  open -na "/Applications/Google Chrome.app" --args --no-first-run --no-default-browser-check --profile-directory=Default "$(url_of chrome-setup)"
-  if ! until_true 45 page_loaded chrome-setup; then
-    shot chrome-setup; dump_ui chrome-setup "Google Chrome"
-    ko "Chrome : premier lancement sans chargement de page"
-    return 0
+  info "Chrome : premier lancement par open"
+  launch -na "/Applications/Google Chrome.app" --args --no-first-run --no-default-browser-check --profile-directory=Default "$(url_of chrome-setup)"
+  if ! until_true 25 page_loaded chrome-setup; then
+    diagnose chrome-setup "Google Chrome"
+    info "Chrome : page non chargée, second lancement par le binaire"
+    stop_app "Google Chrome"
+    "$chrome" --no-first-run --no-default-browser-check --profile-directory=Default "$(url_of chrome-setup)" > "$results/chrome-direct.txt" 2>&1 &
+    if ! until_true 25 page_loaded chrome-setup; then
+      diagnose chrome-direct "Google Chrome"
+      ko "Chrome : aucun des deux lancements n'a chargé la page"
+      stop_app "Google Chrome"
+      return 0
+    fi
   fi
+  ok "Chrome ouvert sur le profil Default"
   # La fenêtre privée passe avant chrome-other, dans le même profil : une fois chrome-other écrit dans l'historique,
   # l'absence de chrome-private est une vraie réponse, pas une écriture en retard.
   forward_to "$chrome" "--profile-directory=Profile 1" --incognito --single-argument
@@ -348,7 +377,7 @@ test_chrome() {
 test_firefox() {
   local name
   [ -x "$firefox" ] || { info "Firefox absent : cas ignorés"; return 0; }
-  info "$("$firefox" --version | sed 's/ *$//')"
+  info "$(with_timeout 20 "$firefox" --version | sed 's/ *$//')"
   stop_app firefox
   for name in br-a br-b; do
     mkdir -p "$firefox_data/$name"
@@ -398,9 +427,9 @@ listed_in_settings() {
   local out="$results/settings-$1.txt" question="Réglages propose la sonde comme navigateur par défaut ($1)"
   pkill -x "System Settings" 2>/dev/null || true
   sleep 1
-  open "x-apple.systempreferences:com.apple.Desktop-Settings.extension"
+  launch "x-apple.systempreferences:com.apple.Desktop-Settings.extension"
   sleep 3
-  if ui popup 60 "System Settings" "web browser" > "$out" 2>&1; then
+  if ui popup 40 "System Settings" "web browser" > "$out" 2>&1; then
     if grep -q '^choix: .*BrowserRouter' "$out"; then
       answer "$question" oui "$(grep '^choix:' "$out" | sed 's/^choix: //' | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
     else
@@ -428,7 +457,7 @@ JS
 # become_default <variante> : LSSetDefaultHandlerForURLScheme (prévu pour --register en 7b), puis confirmation système.
 become_default() {
   local question="Sonde acceptée comme navigateur par défaut ($1)" pressed
-  with_timeout 60 osascript -l JavaScript "$work/set-default.js" "$bundle_id" > "$results/set-default-$1.txt" 2>&1 &
+  with_timeout 40 osascript -l JavaScript "$work/set-default.js" "$bundle_id" > "$results/set-default-$1.txt" 2>&1 &
   local setter=$!
   sleep 2
   shot "confirm-$1"
@@ -476,13 +505,13 @@ test_callers() {
   if is_default; then
     # NSWorkspace openURL: depuis un processus qui reste en vie, comme une application Cocoa.
     sent nsworkspace
-    osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSWorkspace.sharedWorkspace.openURL(\$.NSURL.URLWithString('$(url_of nsworkspace)')); delay(8)" >/dev/null 2>&1 &
+    with_timeout 30 osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSWorkspace.sharedWorkspace.openURL(\$.NSURL.URLWithString('$(url_of nsworkspace)')); delay(8)" >/dev/null 2>&1 &
     sender_case nsworkspace "Appelant réel : NSWorkspace openURL" osascript
 
     # Terminal : l'URL sur toutes les lignes, Cmd + double-clic n'importe où à gauche.
     printf '#!/bin/bash\nclear\nfor i in $(seq 60); do echo "%s"; done\nsleep 60\n' "$(url_of terminal)" > "$work/terminal.command"
     chmod +x "$work/terminal.command"
-    open -a Terminal "$work/terminal.command"
+    launch -a Terminal "$work/terminal.command"
     sleep 5
     sent terminal
     info "Terminal : Cmd + double-clic en $(ui click Terminal 0.15 0.5 2 cmd 2>&1 || true)"
@@ -514,7 +543,7 @@ out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
 out += b"trailer << /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
 open(path, "wb").write(out)
 PY
-    open -a Preview "$work/lien.pdf"
+    launch -a Preview "$work/lien.pdf"
     sleep 5
     sent preview
     info "Aperçu : clic en $(ui click Preview 0.5 0.6 1 - 2>&1 || true)"
@@ -545,7 +574,7 @@ if in_file '"kind":"error"' "$log"; then ko "la sonde a journalisé une erreur :
   cat "$results/checks.txt"
   echo '```'
   echo
-  osascript -l JavaScript "$here/summary.js" "$log" "$results/sent.tsv"
+  with_timeout 20 osascript -l JavaScript "$here/summary.js" "$log" "$results/sent.tsv"
 } > "$results/summary.md"
 cat "$results/summary.md"
 [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat "$results/summary.md" >> "$GITHUB_STEP_SUMMARY"
