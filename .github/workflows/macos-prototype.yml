@@ -1,7 +1,7 @@
 name: macOS prototype (7a)
 
 # Prototype de l'étape 7a (issue #15) : sonde Apple Event, hors de BrowserRouter.sln. Ne remplace pas un vrai Mac :
-# pas de vrai clic depuis Slack / Mail, pas de choix du navigateur par défaut (confirmation système).
+# pas de clic depuis Slack, Teams, Mail ou Messages (comptes nécessaires).
 on:
   pull_request:
     paths:
@@ -23,9 +23,24 @@ env:
 
 jobs:
   probe:
-    name: Apple Event probe (macOS)
+    name: ${{ matrix.name }}
     runs-on: macos-latest
     timeout-minutes: 20
+    # Parties indépendantes, chacune sur sa machine jetable.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: smoke
+            name: Apple Event probe (macOS)
+            run: prototype/macos/smoke.sh --results prototype/macos/results
+          - part: browsers
+            name: Running browsers (macOS)
+            run: prototype/macos/real-apps.sh --only browsers --results prototype/macos/results
+          # Change le navigateur par défaut et répond à la confirmation système.
+          - part: default
+            name: Default browser and callers (macOS)
+            run: prototype/macos/real-apps.sh --only default --results prototype/macos/results
     steps:
       - uses: actions/checkout@v4
 
@@ -36,13 +51,13 @@ jobs:
       - name: Build bundle (Native AOT, ad hoc signature)
         run: prototype/macos/build.sh
 
-      - name: Smoke test (LaunchServices, Apple Events, timings)
-        run: prototype/macos/smoke.sh --results prototype/macos/results
+      - name: Run checks
+        run: ${{ matrix.run }}
 
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: macos-prototype
+          name: macos-prototype-${{ matrix.part }}
           path: prototype/macos/results/
           if-no-files-found: ignore
