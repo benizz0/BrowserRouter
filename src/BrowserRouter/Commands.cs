@@ -640,8 +640,8 @@ internal static class Commands
         var text = new StringBuilder()
             .AppendLine("Action rapide BrowserRouter ajoutée au Finder :")
             .AppendLine($"  {path}")
-            .AppendLine("Clic droit sur une application, puis Actions rapides (ou Services) > BrowserRouter.")
-            .AppendLine("Si elle n'apparaît pas : clic droit > Actions rapides > Personnaliser, et la cocher.")
+            .AppendLine("Sélectionner une application, puis clic droit > Actions rapides, ou menu Finder > Services : BrowserRouter.")
+            .AppendLine("Si elle n'apparaît pas : menu Finder > Services > Réglages Services, et la cocher.")
             .AppendLine();
         if (browsers.Count == 0)
             text.AppendLine("Aucun navigateur trouvé : seule l'entrée « Aucune règle » est proposée.");
