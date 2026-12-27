@@ -59,6 +59,7 @@ USER_APP=$HOME/Applications/$APP_NAME
 USER_LINK=$HOME/.local/bin/browserrouter
 MACHINE_APP=/Applications/$APP_NAME
 MACHINE_LINK=/usr/local/bin/browserrouter
+FINDER_ACTION=$HOME/Library/Services/BrowserRouter.workflow   # browserrouter --add-context-menu
 
 # LaunchServices et le navigateur par défaut sont des réglages de l'utilisateur : jamais en root.
 [ "$(id -u)" != 0 ] || die "à lancer sans sudo (--all-users le demande lui-même pour la copie)"
@@ -164,6 +165,8 @@ do_install() {
             check_ours "$USER_APP"
             "$LSREGISTER" -u "$USER_APP" || true
             remove_app "" "$USER_APP" "$USER_LINK"
+            # L'action rapide du Finder lançait l'ancien exécutable.
+            if [ -e "$FINDER_ACTION" ]; then "$LINK" --add-context-menu || true; fi
         fi
     else
         case ":$PATH:" in
