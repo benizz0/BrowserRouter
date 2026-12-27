@@ -113,7 +113,10 @@ if wait_exit 10; then ok "la sonde quitte après l'événement (mode non réside
 # --- 3. Deux URL dans une même commande -------------------------------------------------------------------
 sent multi-1 multi-2
 open -a "$app" "https://example.com/?case=multi-1" "https://example.com/?case=multi-2"
-if wait_for 'case=multi-' 2 20; then ok "open -a avec deux URL : les deux reçues"; else ko "open -a avec deux URL : $(count 'case=multi-') URL reçue(s)"; fi
+# Chaque URL est cherchée séparément : le journal a une ligne par événement, et un événement peut porter plusieurs URL.
+missing=""
+for c in multi-1 multi-2; do wait_for "case=$c" 1 20 || missing="$missing $c"; done
+if [ -z "$missing" ]; then ok "open -a avec deux URL : les deux reçues"; else ko "open -a avec deux URL, non reçue(s) :$missing"; fi
 wait_exit 10 || stop_probe
 
 # --- 4. AppleScript « open location » (expéditeur = osascript ; peut demander l'autorisation Automatisation) ---
