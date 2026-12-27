@@ -169,6 +169,10 @@ Résultats dans `results/linux-<horodatage>/` : `report.txt`, `install.txt`, `un
 
 Pas de serveur X : `xdg-open` veut seulement une variable `DISPLAY` (`:99` par défaut), rien ne s'y connecte. Les cas `gio` sont ignorés si `gio` (`libglib2.0-bin`) manque. KDE (`kde-open`) n'est pas simulé.
 
+## Vrais navigateurs
+
+`real-browsers.ps1` (PowerShell 7, **en CI seulement** : il écrit dans le vrai compte et arrête les navigateurs) ouvre des pages d'un serveur local dans les vrais Chrome, Edge et Firefox de la machine, sous Windows, Linux (`xvfb-run`) et macOS. Les autres tests ne vérifient que les arguments reçus par de faux navigateurs. Pour chaque navigateur : page dans un profil, navigateur fermé puis ouvert ; navigation privée ; page sans profil. Chaque page doit être chargée, et l'historique du profil contenir les pages normales mais pas la page privée.
+
 ## macOS : test de bout en bout
 
 `macos/e2e.sh` (bash) tourne sur `macos-latest`, après les tests unitaires du même job, par utilisateur puis `--all-users`. **En CI seulement** (il refuse de démarrer sans `CI=true`) : LaunchServices ne connaît que le vrai compte, le script y remplace `config.json`, change le navigateur par défaut et répond à la confirmation du système.

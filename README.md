@@ -21,7 +21,7 @@ Postman.exe ──ShellExecute──▶ browserrouter "https://…" ──▶ ch
 - **Commandes** pour l'installer et le régler : `--register`, `--list-profiles`, `--config`, `--test` (simulation d'une décision), `--set-app` (règle d'une application, sans perdre les commentaires de `config.json`).
 - **Menu contextuel** : clic droit sur un `.exe` ou un raccourci, puis BrowserRouter, navigateur et profil. La règle de l'application est écrite dans `config.json` (`--add-context-menu`). Sous Linux : Dolphin et Nautilus, sur un exécutable ou un lanceur `.desktop`. Sous macOS : action rapide du Finder, sur une application.
 - **Menu contextuel moderne (Windows 11)** : entrée BrowserRouter au premier niveau du menu, avec la cible actuelle de l'application cochée (`install.ps1 -AllUsers -ModernContextMenu`).
-- **Un clic n'est jamais perdu** : si le navigateur demandé est inconnu ou ne démarre pas, BrowserRouter se replie sur la cible par défaut, puis sur Chrome sans profil.
+- **Un clic n'est jamais perdu** : si le navigateur demandé est inconnu ou ne démarre pas, BrowserRouter se replie sur la cible par défaut, puis sur Chrome, puis sur tout navigateur installé, sans profil.
 - **Linux** : même configuration et mêmes règles ; installation par `build/install.sh` (fichier `.desktop`, navigateur par défaut après confirmation).
 - **macOS** : même configuration et mêmes règles, par nom d'application ou identifiant ; `build/install.sh` construit et installe `BrowserRouter.app`.
 
@@ -108,7 +108,7 @@ build/install.sh --all-users     # pour tous : /Applications (sudo pour la copie
 
 1. **Installation :** `install.sh` publie l'exe en Native AOT (`osx-arm64` ou `osx-x64` ; `--binary <fichier>` reprend un exe déjà publié), assemble `BrowserRouter.app`, la signe ad hoc et la copie. La commande `browserrouter` est un lien vers l'exe de l'application, dans `~/.local/bin` (`--all-users` : `/usr/local/bin`).
 2. **Navigateur par défaut :** après confirmation, `install.sh` lance `browserrouter --register`, qui demande à macOS de choisir BrowserRouter. **macOS affiche sa propre fenêtre de confirmation** : c'est là que le choix se fait, pour `http` et `https`. Dans nos essais, l'application n'apparaissait pas dans la liste de Réglages Système > Bureau et Dock : passer par `--register`.
-3. **Sans Chrome sur ce Mac :** mettre un navigateur installé dans `default` (`browserrouter --config`), sinon aucun lien sans règle ne s'ouvre.
+3. **Sans Chrome sur ce Mac :** les liens sans règle s'ouvrent dans Edge, Brave ou Firefox, sans profil ; choisir le navigateur et le profil dans `default` (`browserrouter --config`). Avec Safari seul, qui n'est pas pris en charge, BrowserRouter ne pourrait ouvrir aucun lien : `--register` s'arrête sans rien demander à macOS.
 4. **Profils, règles, vérification :** `browserrouter --list-profiles firefox`, `--config`, `--test "<url>"` dans un terminal.
 
 **Désinstallation :** `build/install.sh --uninstall` (`--all-users --uninstall`). L'application, le lien et l'enregistrement sont retirés ; choisir ensuite un autre navigateur dans la page de Réglages ouverte. macOS retient sinon le choix de BrowserRouter : une réinstallation le remet aussitôt par défaut, sans confirmation, même avec `--no-default`. La configuration est conservée.
@@ -188,6 +188,7 @@ Une règle et `default` ont les mêmes champs de cible, **tous facultatifs** :
 - **`process` + `urlContains` dans une même règle :** les deux doivent correspondre. Une règle sans aucune des deux conditions est ignorée.
 - **Aucune règle ne correspond :** cible `default`.
 - **Navigateur inconnu dans une règle :** repli sur la cible `default`. `browserrouter --test` le signale.
+- **Navigateur absent ou qui ne démarre pas :** repli sur le navigateur de `default`, puis Chrome, puis le premier navigateur installé (Edge, Brave, Firefox, puis ceux de `browsers`), sans profil ni navigation privée. `--test` affiche ce repli.
 - **Chemin des navigateurs :** `path` s'il existe. Sinon, le chemin enregistré par l'installeur du navigateur (`App Paths`), puis Program Files et `%LOCALAPPDATA%` (Linux : `PATH`, `/opt`, Flatpak ; macOS : dossiers Applications, LaunchServices).
 - **Lien non `http(s)` :** il s'ouvre dans le navigateur par défaut, sans profil ni navigation privée. Firefox n'a pas d'équivalent de `--single-argument` : seules les URL `http(s)` lui sont transmises.
 - **Éditeur :** les éditeurs en mode JSON strict signalent les commentaires comme des erreurs. Le fichier reste valide pour BrowserRouter. Dans VS Code : `"files.associations": { "**/BrowserRouter/config.json": "jsonc" }`.
