@@ -178,6 +178,22 @@ public class CommandsTests
     }
 
     [Fact]
+    public void RenderTest_MissingBrowser_ShowsTheFallback()
+    {
+        RouterConfig config = ConfigLoader.Parse("""{ "browsers": { "firefox": { "path": "/x/firefox" } } }""");
+        const string url = "https://example.com/";
+        RouteDecision decision = RuleEngine.Decide(config, [], url);
+
+        string firefoxOnly = Commands.RenderTest("c", config, [], url, decision, ChromePlan(decision, "/x/chrome"), p => p == "/x/firefox");
+        string nothing = Commands.RenderTest("c", config, [], url, decision, ChromePlan(decision, "/x/chrome"), _ => false);
+        string found = Commands.RenderTest("c", config, [], url, decision, ChromePlan(decision, "/x/chrome"), _ => true);
+
+        Assert.Contains("Repli    : firefox, sans profil (/x/firefox)", firefoxOnly);
+        Assert.Contains("Repli    : aucun.", nothing);
+        Assert.DoesNotContain("Repli", found);
+    }
+
+    [Fact]
     public void RenderTest_Warning_IsShown()
     {
         var config = new RouterConfig();

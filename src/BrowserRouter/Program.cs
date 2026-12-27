@@ -40,17 +40,29 @@ internal static class Program
         }
     }
 
-    /// <param name="getChain">Appelant puis ses parents ; lu sous la protection du repli.</param>
+    /// <param name="getChain">Appelant puis ses parents ; lu en premier, sous la protection du repli.</param>
     private static int Route(string? url, Func<List<ProcessInfo>> getChain)
     {
         var config = new RouterConfig();
         LaunchPlan plan;
         int exitCode = 0;
 
+        // Avant config.json : un intermédiaire (kde-open, cmd /c start) peut se fermer juste après le lancement,
+        // et l'appelant est alors perdu.
+        List<ProcessInfo> chain;
+        try
+        {
+            chain = getChain();
+        }
+        catch
+        {
+            chain = []; // appelant inconnu : les règles urlContains s'appliquent quand même
+        }
+
         try
         {
             config = ConfigLoader.LoadOrCreate(ConfigLoader.DefaultDirectory);
-            RouteDecision decision = RuleEngine.Decide(config, getChain(), url);
+            RouteDecision decision = RuleEngine.Decide(config, chain, url);
             plan = Browsers.Plan(config, decision);
         }
         catch
@@ -60,7 +72,7 @@ internal static class Program
             plan = new LaunchPlan(Browsers.Resolve(config, Browsers.DefaultName)!, null, false, null);
         }
 
-        // Navigateur introuvable ou lancement impossible : navigateur par défaut, puis Chrome, sans profil.
+        // Navigateur introuvable ou lancement impossible : navigateur par défaut, Chrome, puis tout navigateur installé, sans profil.
         foreach (LaunchPlan attempt in Browsers.FallbackPlans(config, plan))
         {
             try

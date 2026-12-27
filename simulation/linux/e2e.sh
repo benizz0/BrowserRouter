@@ -163,6 +163,26 @@ jq '.config' "$SCENARIO" | sed "s|{{FAKEBIN}}|$FAKEBIN|g" > "$DATA_DIR/config.js
 cp "$DATA_DIR/config.json" "$RESULTS/config.json"
 HAS_GIO=0
 command -v gio >/dev/null && HAS_GIO=1
+# KDE : xdg-open appelle kde-open5 (Plasma 5) ou kde-open (Plasma 6) selon KDE_SESSION_VERSION.
+KDE_VERSION=""
+if command -v kde-open5 >/dev/null; then KDE_VERSION=5; elif command -v kde-open >/dev/null; then KDE_VERSION=6; fi
+# KDE ne connaît que les applications d'un menu XDG, fourni par le bureau (absent de ce compte jetable).
+mkdir -p "$XDG_CONFIG_DIRS/menus"
+cat > "$XDG_CONFIG_DIRS/menus/applications.menu" <<EOF
+<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN" "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
+<Menu><Name>Applications</Name><DefaultAppDirs/><DefaultDirectoryDirs/><Include><All/></Include></Menu>
+EOF
+cp "$XDG_CONFIG_DIRS/menus/applications.menu" "$XDG_CONFIG_DIRS/menus/kf5-applications.menu"   # nom selon la version de KDE
+USER_BUS=/run/user/$(id -u)/bus
+kde_session() { # private|systemd, commande... : session KDE sans écran ; /usr/share pour la base MIME et les services de KDE
+    # private : bus D-Bus sans systemd, kde-open lance le routeur lui-même. systemd : bus de l'utilisateur, comme
+    # dans une vraie session Plasma, où KDE confie le lancement à systemd --user.
+    local run=(dbus-run-session --)
+    [ "$1" = systemd ] && run=(env "DBUS_SESSION_BUS_ADDRESS=unix:path=$USER_BUS" "XDG_RUNTIME_DIR=${USER_BUS%/bus}")
+    shift
+    env XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION="$KDE_VERSION" QT_QPA_PLATFORM=offscreen \
+        XDG_DATA_DIRS="$XDG_DATA_DIRS:/usr/share" "${run[@]}" "$@"
+}
 
 line_count() { wc -l < "$FAKECHROME_LOG"; }
 
@@ -226,12 +246,24 @@ while IFS= read -r case_json; do
         echo "SKIP  $name  (gio absent)" | tee -a "$REPORT"; SKIPPED=$((SKIPPED + 1)); continue
     fi
 
+    case "$mode" in kde*)
+        missing=""
+        [ -n "$KDE_VERSION" ] || missing="kde-open absent"
+        [ "$mode" != kde ] || command -v dbus-run-session >/dev/null || missing="dbus-run-session absent"
+        [ "$mode" != kde-systemd ] || [ -S "$USER_BUS" ] || missing="pas de session systemd --user"
+        if [ -n "$missing" ]; then
+            echo "SKIP  $name  ($missing)" | tee -a "$REPORT"; SKIPPED=$((SKIPPED + 1)); continue
+        fi ;;
+    esac
+
     before=$(line_count)
     case "$mode" in
         exec) "$CALLERS/$caller" call --exec "$ROUTER" "$url" ;;
         sh) "$CALLERS/$caller" call --sh "$ROUTER" "$url" ;;
         xdg-open) "$CALLERS/$caller" call --xdg-open "$url" ;;
         gio) XDG_CURRENT_DESKTOP=GNOME "$CALLERS/$caller" call --xdg-open "$url" ;;
+        kde-systemd) kde_session systemd "$CALLERS/$caller" call --xdg-open "$url" ;;
+        kde) kde_session private "$CALLERS/$caller" call --xdg-open "$url" ;;
         *) echo "mode inconnu '$mode' ($name)" >&2; exit 2 ;;
     esac > "$RESULTS/$name.txt" 2>&1 || true
 
@@ -240,17 +272,44 @@ while IFS= read -r case_json; do
         if [ "$(line_count)" -gt "$before" ]; then entry=$(tail -n 1 "$FAKECHROME_LOG"); break; fi
         sleep 0.2
     done
-    PROFILE_SEEN="" exe=""
+    PROFILE_SEEN="" exe="" note=""
     if [ -z "$entry" ]; then
         fail "fake browser was not started"
     else
         exe=$(jq -r '.exe | split("/") | last' <<< "$entry")
         mapfile -t browser_args < <(jq -r '.args[]' <<< "$entry")
+        # KDE : selon sa version, le parent du routeur est systemd, ou kde-open qui se ferme aussitôt. Appelant alors
+        # inconnu : seule la cible par défaut est acceptée en plus, et le rapport le dit.
+        lost=$(get .expectProfileIfCallerLost)
+        if [ -n "$lost" ] && printf '%s\n' "${browser_args[@]}" | grep -qxF -- "--profile-directory=$lost"; then
+            want_profile=$lost note=" (caller lost)"
+        fi
         check_browser_args "$exe" "$url" "$want_exe" "$want_profile" "$want_private" "${browser_args[@]}"
     fi
     check_privacy
-    result "$name" "$mode ${exe:-} profile=$PROFILE_SEEN"
+    result "$name" "$mode ${exe:-} profile=$PROFILE_SEEN$note"
 done < <(jq -c '.cases[]' "$SCENARIO")
+
+# Chrome et Edge installés mais impossibles à lancer (format d'exécutable invalide) : tout autre navigateur installé
+# doit recevoir le lien, sans profil. Même chemin de code qu'une machine où seul Firefox est installé.
+mkdir -p "$WORK/broken"
+for name in google-chrome microsoft-edge; do
+    mv "$FAKEBIN/$name" "$WORK/broken/"
+    printf '\177broken' > "$FAKEBIN/$name"; chmod +x "$FAKEBIN/$name"
+done
+U="https://example.com/only-firefox-works?a=1&b=2"
+before=$(line_count)
+"$CALLERS/Postman" call --exec "$ROUTER" "$U" > "$RESULTS/fallback-any-installed-browser.txt" 2>&1 || true
+for _ in $(seq 50); do [ "$(line_count)" -gt "$before" ] && break; sleep 0.2; done
+if [ "$(line_count)" -gt "$before" ]; then
+    mapfile -t browser_args < <(tail -n 1 "$FAKECHROME_LOG" | jq -r '.args[]')
+    check_browser_args "$(tail -n 1 "$FAKECHROME_LOG" | jq -r '.exe | split("/") | last')" "$U" firefox "" 0 "${browser_args[@]}"
+else
+    fail "click lost: no browser was started"
+fi
+check_privacy
+result fallback-any-installed-browser "firefox"
+for name in google-chrome microsoft-edge; do mv -f "$WORK/broken/$name" "$FAKEBIN/$name"; done
 
 # --- 3. Menu contextuel des gestionnaires de fichiers ---
 SERVICE_MENU=$XDG_DATA_HOME/kio/servicemenus/browserrouter.desktop

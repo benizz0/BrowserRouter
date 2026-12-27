@@ -184,9 +184,28 @@ public class BrowsersTests
             """);
         var first = new LaunchPlan(new BrowserTarget("firefox", BrowserType.Firefox, @"C:\F\firefox.exe"), "p", true, null);
 
-        List<LaunchPlan> plans = Browsers.FallbackPlans(config, first).ToList();
+        List<LaunchPlan> plans = Browsers.FallbackPlans(config, first, _ => false).ToList();
 
         Assert.Equal(new[] { "firefox", "edge", "chrome" }, plans.Select(p => p.Browser.Name));
         Assert.All(plans.Skip(1), p => { Assert.Null(p.Profile); Assert.False(p.Incognito); });
+    }
+
+    /// <summary>Machine sans Chrome (Ubuntu : Firefox seul) avec la config du modèle : le clic doit s'ouvrir.</summary>
+    [Fact]
+    public void FallbackPlans_WithoutChrome_ReachAnyInstalledBrowser()
+    {
+        var config = Config("""
+            { "browsers": { "firefox": { "path": "/x/firefox" }, "vivaldi": { "path": "/x/vivaldi" }, "gone": { "path": "/x/gone" } },
+              "default": { "browser": "chrome", "profile": "Default" } }
+            """);
+        Func<string, bool> exists = Exists("/x/firefox", "/x/vivaldi");
+        LaunchPlan first = Browsers.Plan(config, RuleEngine.Decide(config, [], Url), exists);
+
+        List<LaunchPlan> plans = Browsers.FallbackPlans(config, first, exists).ToList();
+
+        Assert.Equal(new[] { "chrome", "firefox", "vivaldi" }, plans.Select(p => p.Browser.Name));
+        Assert.All(plans.Skip(1), p => { Assert.Null(p.Profile); Assert.False(p.Incognito); });
+        Assert.Equal(new[] { "firefox", "vivaldi" }, Browsers.Installed(config, exists).Select(b => b.Name));
+        Assert.Empty(Browsers.Installed(config, _ => false));
     }
 }
