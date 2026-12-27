@@ -10,8 +10,11 @@
 #      arguments exacts, la fin du processus, et qu'aucun fichier autre que config.json n'est écrit.
 #   3. --register : confirmation du système acceptée, puis un lien ouvert sans nommer BrowserRouter.
 #   4. --set-app sur un .app, puis un clic de cette application.
-#   5. build/install.sh --uninstall : plus d'application, de lien ni d'enregistrement ; config.json conservé.
-#   6. Réinstallation : macOS a retenu le choix du navigateur ; il est rendu à Safari, puis tout est retiré.
+#   5. --add-context-menu : service connu de macOS, déclenché sur un .app, cible choisie dans la liste, règle écrite ;
+#      --remove-context-menu ne laisse que les services de l'utilisateur.
+#   6. build/install.sh --uninstall : plus d'application, de lien, d'enregistrement ni d'action rapide ; config.json
+#      conservé.
+#   7. Réinstallation : macOS a retenu le choix du navigateur ; il est rendu à Safari, puis tout est retiré.
 #
 # Usage : CI=true simulation/macos/e2e.sh [--binary <browserrouter>] [--all-users] [--results <dossier>]
 set -euo pipefail
@@ -174,6 +177,13 @@ expect() {
 # --- 1. Installation ---
 echo "macOS $(sw_vers -productVersion) ($(uname -m))" | tee -a "$REPORT"
 rm -rf "$DATA_DIR"
+SERVICES=$HOME/Library/Services
+WORKFLOW=$SERVICES/BrowserRouter.workflow
+if [ "$ALL_USERS" = 1 ] && [ -n "$BINARY" ]; then
+    # Installation par utilisateur avec son action rapide, que --all-users doit remplacer.
+    { "$ROOT/build/install.sh" --binary "$BINARY" --no-default && "$HOME/.local/bin/browserrouter" --add-context-menu; } \
+        > "$RESULTS/install-user.txt" 2>&1 || fail "per-user install failed (see install-user.txt)"
+fi
 BEFORE=$(default_browser)
 install_router --no-default > "$RESULTS/install.txt" 2>&1 || fail "install.sh failed (see install.txt)"
 [ -x "$APP/Contents/MacOS/browserrouter" ] || fail "$APP missing"
@@ -185,6 +195,13 @@ grep -qxF "$APP" "$RESULTS/handlers.txt" || fail "not listed among https handler
 [ "$(default_browser)" = "$BEFORE" ] || fail "--no-default changed the default browser"
 [ ! -e "$DATA_DIR" ] || fail "install wrote $DATA_DIR"
 result install "$APP"
+if [ "$ALL_USERS" = 1 ] && [ -n "$BINARY" ]; then
+    [ ! -e "$HOME/Applications/BrowserRouter.app" ] || fail "per-user application still present"
+    grep -qF "\"$APP/Contents/MacOS/browserrouter\"" "$WORKFLOW/Contents/document.wflow" || fail "Finder action not moved to $APP"
+    "$ROUTER" --remove-context-menu >> "$RESULTS/install-user.txt" 2>&1 || fail "--remove-context-menu failed"
+    [ ! -e "$WORKFLOW" ] || fail "$WORKFLOW still present"
+    result install-replaces-per-user-menu
+fi
 
 # --- 2. Cas ---
 mkdir -p "$DATA_DIR"
@@ -291,17 +308,108 @@ expect set-app-existing-rule "microsoft-edge|--profile-directory=Profile 9|--sin
 "$ROUTER" --set-app "$CALLERS/Unknown.app" edge >> "$RESULTS/set-app.txt" 2>&1 || fail "--set-app failed (see set-app.txt)"
 expect set-app-new-rule "microsoft-edge|--single-argument|$U" click Unknown direct "$U"
 
-# --- 5. Désinstallation ---
+# --- 5. Action rapide du Finder ---
+# Un profil Firefox dont le nom traverse les trois échappements (sh, AppleScript, XML).
+FIREFOX_DIR="$HOME/Library/Application Support/Firefox"
+FIREFOX_PROFILE="L'équipe \"pro\" & co"
+if [ ! -e "$FIREFOX_DIR/profiles.ini" ]; then
+    mkdir -p "$FIREFOX_DIR"
+    printf '[Profile0]\nName=%s\nIsRelative=1\nPath=e2e\n' "$FIREFOX_PROFILE" > "$FIREFOX_DIR/profiles.ini"
+fi
+mkdir -p "$SERVICES/E2E Other.workflow"
+
+service_known() { with_timeout 20 /System/Library/CoreServices/pbs -dump_pboard 2>/dev/null | grep -qF "BrowserRouter.workflow"; }
+service_unknown() { ! service_known; }
+
+# service.js <application> : NSPerformService, comme le menu Services du Finder.
+cat > "$WORK/service.js" <<'SCRIPT'
+ObjC.import('AppKit');
+ObjC.bindFunction('NSPerformService', ['bool', ['id', 'id']]);
+function run(argv) {
+  const pasteboard = $.NSPasteboard.pasteboardWithUniqueName;
+  pasteboard.clearContents;
+  pasteboard.writeObjects($([$.NSURL.fileURLWithPath(argv[0])]));
+  return 'NSPerformService: ' + $.NSPerformService($('BrowserRouter'), pasteboard);
+}
+SCRIPT
+# pick.js <libellé> : choisit cette ligne dans la liste affichée par le service, puis OK.
+cat > "$WORK/pick.js" <<'SCRIPT'
+const se = Application('System Events');
+function attempt(f, fallback) { try { const v = f(); return v === null || v === undefined ? fallback : v; } catch (e) { return fallback; } }
+function run(argv) {
+  const deadline = Date.now() + 40000;
+  let seen = [];
+  while (Date.now() < deadline) {
+    seen = [];
+    for (const p of attempt(() => se.processes(), [])) {
+      for (const w of attempt(() => p.windows(), [])) {
+        const title = attempt(() => w.name(), '');
+        seen.push(attempt(() => p.name(), '?') + ':' + title);
+        if (title !== 'BrowserRouter') continue;
+        const elements = attempt(() => w.entireContents(), []);
+        const role = e => attempt(() => e.role(), '');
+        const row = elements.filter(e => role(e) === 'AXRow').find(r =>
+          attempt(() => r.entireContents(), []).some(e => attempt(() => e.value(), '') === argv[0]));
+        const ok = elements.find(e => role(e) === 'AXButton' && attempt(() => e.name(), '') === 'OK');
+        if (!row || !ok) { seen.push(elements.map(e => role(e) + '=' + attempt(() => e.value(), '')).join(',')); continue; }
+        row.selected = true;
+        delay(0.3);
+        ok.actions.byName('AXPress').perform();
+        return p.name() + ' : ' + argv[0];
+      }
+    }
+    delay(0.5);
+  }
+  throw new Error('liste introuvable ; fenêtres : ' + seen.join(' | '));
+}
+SCRIPT
+finder_action() { # application, libellé
+    local service picked
+    with_timeout 70 osascript -l JavaScript "$WORK/service.js" "$CALLERS/$1.app" >> "$RESULTS/finder-action.txt" 2>&1 &
+    service=$!
+    picked=$(with_timeout 60 osascript -l JavaScript "$WORK/pick.js" "$2" 2>&1) || {
+        fail "list: $picked"
+        screencapture -x "$RESULTS/finder-action-$1.png" 2>/dev/null || true
+    }
+    echo "$picked" >> "$RESULTS/finder-action.txt"
+    wait "$service" || fail "service failed (see finder-action.txt)"
+}
+
+"$ROUTER" --add-context-menu > "$RESULTS/context-menu.txt" 2>&1 || fail "--add-context-menu failed (see context-menu.txt)"
+cp -R "$WORKFLOW" "$RESULTS/" || fail "$WORKFLOW missing"
+plutil -lint "$WORKFLOW/Contents/Info.plist" "$WORKFLOW/Contents/document.wflow" >> "$RESULTS/context-menu.txt" 2>&1 || fail "invalid plist"
+until_true 20 service_known || fail "service unknown to macOS"
+with_timeout 20 /System/Library/CoreServices/pbs -dump_pboard > "$RESULTS/services.txt" 2>&1 || true
+check_privacy
+result context-menu-add "$WORKFLOW"
+
+finder_action Postman "Firefox : $FIREFOX_PROFILE"
+U="https://example.com/after-finder-action"
+expect finder-action-profile "firefox|-P|$FIREFOX_PROFILE|-url|$U" click Postman direct "$U"
+finder_action Unknown "Aucune règle (cible par défaut)"
+expect finder-action-no-rule "google-chrome|--profile-directory=Default|--single-argument|$U" click Unknown direct "$U"
+
+"$ROUTER" --remove-context-menu >> "$RESULTS/context-menu.txt" 2>&1 || fail "--remove-context-menu failed"
+[ ! -e "$WORKFLOW" ] || fail "$WORKFLOW still present"
+[ -d "$SERVICES/E2E Other.workflow" ] || fail "another service was removed"
+[ -z "$(find "$SERVICES" -name '.browserrouter*')" ] || fail "temporary folder left in $SERVICES"
+until_true 20 service_unknown || fail "service still known to macOS"
+result context-menu-remove "other services kept"
+rmdir "$SERVICES/E2E Other.workflow"
+"$ROUTER" --add-context-menu >> "$RESULTS/context-menu.txt" 2>&1 || fail "--add-context-menu (before uninstall) failed"
+
+# --- 6. Désinstallation ---
 cp "$APP/Contents/MacOS/browserrouter" "$WORK/browserrouter"   # pour la réinstallation plus bas, sans republier
 install_router --uninstall > "$RESULTS/uninstall.txt" 2>&1 || fail "install.sh --uninstall failed (see uninstall.txt)"
 [ ! -e "$APP" ] || fail "$APP still present"
 [ ! -e "$ROUTER" ] && [ ! -L "$ROUTER" ] || fail "$ROUTER still present"
+[ ! -e "$WORKFLOW" ] || fail "$WORKFLOW still present"
 ! https_handlers | grep -qF "BrowserRouter.app" || fail "still listed among https handlers"
 [ -f "$DATA_DIR/config.json" ] || fail "config.json removed"
 check_privacy
 result uninstall "default: $(default_browser)"
 
-# --- 6. Choix retenu par macOS ---
+# --- 7. Choix retenu par macOS ---
 # macOS garde le choix par identifiant, même sans l'application : réinstallé, BrowserRouter redevient le navigateur par
 # défaut (documenté dans README.md). Le rendre à Safari, application installée : sans elle, Safari est déjà le
 # navigateur effectif et la demande ne change rien. L'exécution suivante part ainsi d'un état neuf.
