@@ -12,7 +12,7 @@ Sonde jetable qui répond aux questions du prototype macOS avant d'écrire le ro
 | `smoke.sh` | Installe le bundle dans `~/Applications`, l'enregistre (`lsregister`), lui envoie des Apple Events GURL et résume. Ne change jamais le navigateur par défaut, nettoie tout à la fin (sauf `--keep`). |
 | `real-apps.sh` | **CI seulement** (machine jetable) : vrais Chrome et Firefox déjà ouverts, choix de la sonde comme navigateur par défaut, vrais clics dans Terminal et Aperçu. Voir plus bas. |
 | `summary.js` | Résumé Markdown du journal (JavaScript for Automation, sans `jq` ni `python`). |
-| `.github/workflows/macos-prototype.yml` | Exécute `build.sh`, puis `smoke.sh` et les deux parties de `real-apps.sh` en parallèle sur `macos-latest` pour toute PR qui touche ce dossier. |
+| `.github/workflows/macos-prototype.yml` | Exécute `build.sh`, puis `smoke.sh` et les deux parties de `real-apps.sh` sur `macos-latest` pour toute PR qui touche ce dossier. |
 
 ## Ce que note la sonde
 
@@ -41,13 +41,13 @@ prototype/macos/build.sh
 prototype/macos/smoke.sh            # résultats dans prototype/macos/results/summary.md
 ```
 
-La CI (`macos-latest`) fait la même chose, lance `real-apps.sh` sur deux autres machines (`--only browsers`, `--only default`), et publie chaque `summary.md` dans le résumé du job et un artefact `macos-prototype-<partie>`.
+La CI (`macos-latest`) fait la même chose, lance ensuite `real-apps.sh` (`--only browsers`, puis `--only default`), et publie chaque `summary.md` dans le résumé du job et l'artefact `macos-prototype`.
 
 ## `real-apps.sh` : vrais navigateurs et vraies applications
 
 Refuse de démarrer hors CI : il change le navigateur par défaut, répond lui-même à la confirmation système et ferme les navigateurs. Il répond aux questions que `smoke.sh` laisse ouvertes :
 
-- **Navigateur déjà ouvert.** La sonde relaie une URL locale vers le vrai binaire avec un profil. Preuves : la page est chargée (journal d'un serveur sur `127.0.0.1`) et l'URL figure dans l'historique du bon profil, et d'aucun autre (`History` de Chrome, `places.sqlite` de Firefox). Navigation privée : dans aucun historique.
+- **Navigateur déjà ouvert.** La sonde relaie une URL locale vers le vrai binaire avec un profil. Preuves : la page est chargée (journal d'un serveur sur `127.0.0.1`) et l'URL figure dans l'historique du bon profil, et d'aucun autre (`History` de Chrome, `places.sqlite` de Firefox). Navigation privée : dans aucun historique, alors qu'une URL ouverte ensuite dans le même profil y est. Historique illisible : « indéterminé ».
 - **Navigateur par défaut.** Lit la liste de Réglages > Bureau et Dock, puis appelle `LSSetDefaultHandlerForURLScheme` (prévu pour `--register` en 7b) et accepte la confirmation. Recommence avec `build.sh --html` si la sonde est refusée.
 - **Appelant.** `NSWorkspace openURL:` depuis un processus qui reste en vie, `Cmd` + double-clic dans Terminal, lien d'un PDF dans Aperçu : `senderChain[0]` est-il l'application ?
 

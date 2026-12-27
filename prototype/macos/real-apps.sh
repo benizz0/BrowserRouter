@@ -7,7 +7,7 @@
 # navigateurs. Sur un vrai Mac, suivre la procédure manuelle du README.
 # Une réponse « non » est un résultat, pas un échec : seul un banc d'essai cassé fait échouer le script.
 # Usage : real-apps.sh [--only browsers|default] [--results <dossier>]     (après build.sh)
-#   --only browsers : question 1 ; --only default : questions 2 et 3. Indépendantes : la CI les lance en parallèle.
+#   --only browsers : question 1 ; --only default : questions 2 et 3. Indépendantes : si l'une échoue, l'autre tourne quand même.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

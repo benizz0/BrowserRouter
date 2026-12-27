@@ -23,24 +23,11 @@ env:
 
 jobs:
   probe:
-    name: ${{ matrix.name }}
+    name: Apple Event probe (macOS)
     runs-on: macos-latest
-    timeout-minutes: 20
-    # Parties indépendantes, chacune sur sa machine jetable.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - part: smoke
-            name: Apple Event probe (macOS)
-            run: prototype/macos/smoke.sh --results prototype/macos/results
-          - part: browsers
-            name: Running browsers (macOS)
-            run: prototype/macos/real-apps.sh --only browsers --results prototype/macos/results
-          # Change le navigateur par défaut et répond à la confirmation système.
-          - part: default
-            name: Default browser and callers (macOS)
-            run: prototype/macos/real-apps.sh --only default --results prototype/macos/results
+    timeout-minutes: 30
+    # Un seul job : les machines macOS arm64 sont rares, en demander plusieurs en parallèle finit en
+    # « job was not acquired by Runner ».
     steps:
       - uses: actions/checkout@v4
 
@@ -49,15 +36,26 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Build bundle (Native AOT, ad hoc signature)
+        id: build
         run: prototype/macos/build.sh
 
-      - name: Run checks
-        run: ${{ matrix.run }}
+      - name: Smoke test (LaunchServices, Apple Events, timings)
+        run: prototype/macos/smoke.sh --results prototype/macos/results
+
+      # Étapes indépendantes : chacune tourne même si la précédente échoue.
+      - name: Running browsers
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: prototype/macos/real-apps.sh --only browsers --results prototype/macos/results/browsers
+
+      # Change le navigateur par défaut et répond à la confirmation système.
+      - name: Default browser and callers
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: prototype/macos/real-apps.sh --only default --results prototype/macos/results/default
 
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: macos-prototype-${{ matrix.part }}
+          name: macos-prototype
           path: prototype/macos/results/
           if-no-files-found: ignore
