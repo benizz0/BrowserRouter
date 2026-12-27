@@ -198,7 +198,7 @@ grep -qxF "$APP" "$RESULTS/handlers.txt" || fail "not listed among https handler
 result install "$APP"
 if [ "$ALL_USERS" = 1 ] && [ -n "$BINARY" ]; then
     [ ! -e "$HOME/Applications/BrowserRouter.app" ] || fail "per-user application still present"
-    grep -qF "\"$APP/Contents/MacOS/browserrouter\"" "$WORKFLOW/Contents/document.wflow" || fail "Finder action not moved to $APP"
+    grep -qF "&quot;$APP/Contents/MacOS/browserrouter&quot;" "$WORKFLOW/Contents/document.wflow" || fail "Finder action not moved to $APP"
     "$ROUTER" --remove-context-menu >> "$RESULTS/install-user.txt" 2>&1 || fail "--remove-context-menu failed"
     [ ! -e "$WORKFLOW" ] || fail "$WORKFLOW still present"
     result install-replaces-per-user-menu
@@ -322,31 +322,44 @@ mkdir -p "$SERVICES/E2E Other.workflow"
 service_known() { with_timeout 20 /System/Library/CoreServices/pbs -dump_pboard 2>/dev/null | grep -qF "BrowserRouter.workflow"; }
 service_unknown() { ! service_known; }
 
-# finder.js <capture> : menus du vrai Finder, sur l'application sélectionnée ; capture du menu ouvert avant le clic.
+# finder.js <application> <capture> : choisit BrowserRouter dans le vrai Finder, sur l'application sélectionnée. Clic
+# droit d'abord, sinon menu Finder > Services. Capture de chaque menu ouvert.
 cat > "$WORK/finder.js" <<'SCRIPT'
 const se = Application('System Events');
 const app = Application.currentApplication();
 app.includeStandardAdditions = true;
 function attempt(f, fallback) { try { const v = f(); return v === null || v === undefined ? fallback : v; } catch (e) { return fallback; } }
+const name = e => attempt(() => e.name(), '');
+const role = e => attempt(() => e.role(), '');
 function run(argv) {
   const finder = se.processes.byName('Finder');
   finder.frontmost = true;
   delay(1);
-  const seen = [];
-  for (const [bar, sub] of [['File', 'Quick Actions'], ['Finder', 'Services']]) {
-    const top = finder.menuBars[0].menuBarItems.byName(bar);
+  const contents = () => attempt(() => finder.windows[0].entireContents(), []);
+  const contextMenu = () => {
+    const icon = contents().find(e => ['AXImage', 'AXTextField', 'AXStaticText'].includes(role(e))
+      && [name(e), attempt(() => e.value(), '')].includes(argv[0]));
+    attempt(() => icon.actions.byName('AXShowMenu').perform());
+    delay(1);
+    return contents().find(e => role(e) === 'AXMenuItem' && ['Quick Actions', 'Services'].includes(name(e)));
+  };
+  const servicesMenu = () => {
+    const top = finder.menuBars[0].menuBarItems.byName('Finder');
     attempt(() => top.click());
     delay(1);
-    const parent = top.menus[0].menuItems.byName(sub);
-    attempt(() => parent.click());
+    return top.menus[0].menuItems.byName('Services');
+  };
+  const seen = [];
+  for (const [label, open] of [['context', contextMenu], ['services', servicesMenu]]) {
+    const parent = attempt(open, null);
+    if (parent) attempt(() => parent.click());
     delay(1.5);
-    const items = attempt(() => parent.menus[0].menuItems(), []);
-    const titles = items.map(i => attempt(() => i.name(), ''));
-    seen.push(bar + ' > ' + sub + ' [' + titles.join(', ') + ']');
-    attempt(() => app.doShellScript("/usr/sbin/screencapture -x '" + argv[0] + '-' + bar + ".png'"));
-    const index = titles.indexOf('BrowserRouter');
-    if (index >= 0) {
-      items[index].click();
+    const items = parent ? attempt(() => parent.menus[0].menuItems(), []) : [];
+    seen.push(label + ' ' + (parent ? name(parent) : '-') + ' [' + items.map(name).join(', ') + ']');
+    attempt(() => app.doShellScript("/usr/sbin/screencapture -x '" + argv[1] + '-' + label + ".png'"));
+    const item = items.find(i => name(i) === 'BrowserRouter');
+    if (item) {
+      item.click();
       return seen.join(' ; ');
     }
     se.keyCode(53);
@@ -408,7 +421,7 @@ finder_action() { # application, libellé
     cp "$DATA_DIR/config.json" "$WORK/config-before.json"
     open -R "$CALLERS/$1.app"   # fenêtre du Finder, application sélectionnée
     sleep 2
-    if ! menu=$(with_timeout 40 osascript -l JavaScript "$WORK/finder.js" "$RESULTS/finder-menu-$1" 2>&1); then
+    if ! menu=$(with_timeout 90 osascript -l JavaScript "$WORK/finder.js" "$1" "$RESULTS/finder-menu-$1" 2>&1); then
         fail "$menu"
         diagnose_finder_action "$1"
         return
