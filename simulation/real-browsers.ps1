@@ -93,6 +93,11 @@ function Start-Router([string[]]$Arguments, [switch]$Capture) {
 # Texte de l'URL dans la base SQLite de l'historique (ou son journal), lue pendant que le navigateur l'écrit.
 function Test-History([string]$Directory, [string]$Url) {
     foreach ($file in Get-ChildItem $Directory -File -ErrorAction Ignore | Where-Object Name -Match '^(History|places\.sqlite)(-wal|-journal)?$') {
+        if (-not $IsWindows) {   # sans verrou : celui de .NET (flock) échoue sur macOS si le navigateur garde le sien
+            grep -qaF -- $Url $file.FullName 2>$null
+            if ($LASTEXITCODE -eq 0) { return $true }
+            continue
+        }
         try {
             $stream = [IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite, Delete')
             try { $text = [IO.StreamReader]::new($stream, [Text.Encoding]::Latin1).ReadToEnd() } finally { $stream.Dispose() }
