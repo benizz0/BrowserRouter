@@ -48,7 +48,7 @@ La CI (`macos-latest`) fait la même chose, lance ensuite `real-apps.sh` (`--onl
 Refuse de démarrer hors CI : il change le navigateur par défaut, répond lui-même à la confirmation système et ferme les navigateurs. Il répond aux questions que `smoke.sh` laisse ouvertes :
 
 - **Navigateur déjà ouvert.** La sonde relaie une URL locale vers le vrai binaire avec un profil. Preuves : la page est chargée (journal d'un serveur sur `127.0.0.1`) et l'URL figure dans l'historique du bon profil, et d'aucun autre (`History` de Chrome, `places.sqlite` de Firefox). Navigation privée : dans aucun historique, alors qu'une URL ouverte ensuite dans le même profil y est. Historique illisible : « indéterminé ».
-- **Navigateur par défaut.** Lit la liste de Réglages > Bureau et Dock, puis appelle `LSSetDefaultHandlerForURLScheme` (prévu pour `--register` en 7b) et accepte la confirmation. Recommence avec `build.sh --html` si la sonde est refusée.
+- **Navigateur par défaut.** Lit la liste de Réglages > Bureau et Dock, puis appelle `LSSetDefaultHandlerForURLScheme` (prévu pour `--register` en 7b) et accepte la confirmation. La liste est lue avec et sans `CFBundleDocumentTypes` (`build.sh --html`).
 - **Appelant.** `NSWorkspace openURL:` depuis un processus qui reste en vie, `Cmd` + double-clic dans Terminal, lien d'un PDF dans Aperçu : `senderChain[0]` est-il l'application ?
 
 Une réponse « non » est un résultat, pas un échec : seul un banc d'essai cassé (navigateur qui ne démarre pas, sonde muette) fait échouer le job. Réponses dans `answers.tsv`, captures d'écran dans `shots/`, contenu des fenêtres dans `ui.txt`.
@@ -63,7 +63,7 @@ La CI ne clique pas dans de vraies applications et ne peut pas accepter la confi
    defaults write local.browserrouter.probe ForwardExecutable -string "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
    defaults write local.browserrouter.probe ForwardArguments -array "--profile-directory=Profile 1" "--single-argument"
    ```
-   Pour Firefox : `ForwardExecutable` `/Applications/Firefox.app/Contents/MacOS/firefox`, `ForwardArguments` `-P` `<profil>` `-osint` `-url`.
+   Pour Firefox : `ForwardExecutable` `/Applications/Firefox.app/Contents/MacOS/firefox`, `ForwardArguments` `-P` `<profil>` `-url` (sans `-osint` : Firefox l'exige en premier argument, sinon il quitte avec le code 127).
 3. Réglages > Bureau et Dock > Navigateur web par défaut : la sonde est-elle proposée ? Sinon, refaire avec `build.sh --html`.
 4. La choisir, puis cliquer un lien dans Slack, Teams, Mail, Messages, Terminal (`Cmd`+clic) et un PDF dans Aperçu. Lire `~/Library/Logs/BrowserRouterProbe/probe.jsonl` (`osascript -l JavaScript prototype/macos/summary.js ~/Library/Logs/BrowserRouterProbe/probe.jsonl /dev/null`) : `senderChain[0]` est-il l'application réelle ?
 5. Refaire avec `defaults write local.browserrouter.probe Resident -bool true` pour comparer les délais à froid et à chaud.

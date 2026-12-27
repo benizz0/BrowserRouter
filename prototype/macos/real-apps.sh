@@ -107,10 +107,11 @@ forward_to() {
   for a in "$@"; do list="$list${list:+,}\"$a\""; done
   defaults write "$bundle_id" ForwardArguments "($list)"
 }
+# install_probe [bundle]
 install_probe() {
   stop_probe
   rm -rf "$app"
-  cp -R "$here/out/BrowserRouterProbe.app" "$app"
+  cp -R "${1:-$here/out/BrowserRouterProbe.app}" "$app"
   "$lsregister" -f "$app"
 }
 frontmost() {
@@ -254,9 +255,16 @@ PY
 # --- Préparation --------------------------------------------------------------------------------------------
 info "macOS $(sw_vers -productVersion) ($(uname -m))"
 echo '<!doctype html><title>BrowserRouter 7a</title><h1>BrowserRouter 7a</h1>' > "$results/www/index.html"
-python3 -u -m http.server "$port" --bind 127.0.0.1 --directory "$results/www" > /dev/null 2> "$server_log" &
+# Pas de « python3 -m http.server » : il cherche le nom de la machine au démarrage, ce qui fait attendre une minute et
+# affiche une demande d'accès au réseau local.
+python3 -u - "$port" "$results/www" > /dev/null 2> "$server_log" <<'PY' &
+import functools, http.server, socketserver, sys
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[2])
+socketserver.ThreadingTCPServer.allow_reuse_address = True
+socketserver.ThreadingTCPServer(("127.0.0.1", int(sys.argv[1])), handler).serve_forever()
+PY
 server_pid=$!
-until_true 15 curl -fs -o /dev/null "$base/?case=ready" || { ko "serveur local injoignable"; exit 1; }
+until_true 15 curl -fs --max-time 2 -o /dev/null "$base/?case=ready" || { ko "serveur local injoignable"; exit 1; }
 rm -rf "$log_dir"
 defaults delete "$bundle_id" >/dev/null 2>&1 || true
 install_probe
@@ -331,20 +339,16 @@ test_chrome() {
   [ -x "$chrome" ] || { info "Chrome absent : cas ignorés"; return 0; }
   info "$(with_timeout 20 "$chrome" --version | sed 's/ *$//')"
   stop_app "Google Chrome"
-  # Premier lancement, comme depuis le Dock : crée le profil Default, sans l'assistant de démarrage.
-  info "Chrome : premier lancement par open"
-  launch -na "/Applications/Google Chrome.app" --args --no-first-run --no-default-browser-check --profile-directory=Default "$(url_of chrome-setup)"
-  if ! until_true 25 page_loaded chrome-setup; then
+  # Par le binaire, pas par open : le Chrome du runner n'a jamais servi, et open attend la réponse à « app downloaded
+  # from the Internet ». « First Run » : Chrome déjà utilisé une fois, donc sans fenêtre de bienvenue.
+  mkdir -p "$chrome_data"
+  touch "$chrome_data/First Run"
+  "$chrome" --no-default-browser-check --profile-directory=Default "$(url_of chrome-setup)" > "$results/chrome.txt" 2>&1 &
+  if ! until_true 40 page_loaded chrome-setup; then
     diagnose chrome-setup "Google Chrome"
-    info "Chrome : page non chargée, second lancement par le binaire"
+    ko "Chrome : premier lancement sans chargement de page"
     stop_app "Google Chrome"
-    "$chrome" --no-first-run --no-default-browser-check --profile-directory=Default "$(url_of chrome-setup)" > "$results/chrome-direct.txt" 2>&1 &
-    if ! until_true 25 page_loaded chrome-setup; then
-      diagnose chrome-direct "Google Chrome"
-      ko "Chrome : aucun des deux lancements n'a chargé la page"
-      stop_app "Google Chrome"
-      return 0
-    fi
+    return 0
   fi
   ok "Chrome ouvert sur le profil Default"
   # La fenêtre privée passe avant chrome-other, dans le même profil : une fois chrome-other écrit dans l'historique,
@@ -375,7 +379,7 @@ test_chrome() {
 }
 
 test_firefox() {
-  local name
+  local name code=0
   [ -x "$firefox" ] || { info "Firefox absent : cas ignorés"; return 0; }
   info "$(with_timeout 20 "$firefox" --version | sed 's/ *$//')"
   stop_app firefox
@@ -392,7 +396,16 @@ user_pref("termsofuse.bypassNotification", true);
 user_pref("toolkit.startup.max_resumed_crashes", -1);
 PREFS
   done
-  forward_to "$firefox" -P br-a -osint -url
+  # Arguments actuels du routeur avec un profil. Firefox exige -osint en premier (EnsureCommandlineSafe), sinon il
+  # quitte avec le code 127 ; accepté, il resterait ouvert jusqu'au délai (124).
+  with_timeout 15 "$firefox" -P br-a -osint -url "$(url_of firefox-osint)" >/dev/null 2>&1 || code=$?
+  if [ "$code" = 127 ]; then
+    answer "Firefox accepte « -P <profil> -osint -url <url> »" non "quitte aussitôt, code 127"
+  else
+    answer "Firefox accepte « -P <profil> -osint -url <url> »" oui "code $code (124 : toujours ouvert après 15 s)"
+  fi
+  stop_app firefox
+  forward_to "$firefox" -P br-a -url
   browse firefox firefox-cold
   if ! running firefox; then
     ko "Firefox ne tourne pas après firefox-cold"
@@ -401,9 +414,9 @@ PREFS
   # Fenêtre privée avant firefox-same, même raison que pour Chrome.
   forward_to "$firefox" -P br-a -private-window
   browse firefox firefox-private
-  forward_to "$firefox" -P br-a -osint -url
+  forward_to "$firefox" -P br-a -url
   browse firefox firefox-same
-  forward_to "$firefox" -P br-b -osint -url
+  forward_to "$firefox" -P br-b -url
   browse firefox firefox-other
   for name in cold same other; do
     [ -f "$work/firefox-$name.state" ] && { until_true 20 in_history firefox "firefox-$name" || true; }
@@ -473,13 +486,17 @@ become_default() {
 
 test_default() {
   info "navigateur par défaut au départ : $(default_handler)"
+  # Les deux variantes sont cherchées dans les Réglages avant tout changement : une fois choisie, la sonde y figure
+  # forcément.
+  cp -R "$here/out/BrowserRouterProbe.app" "$work/sans-html.app"
   listed_in_settings sans-html
+  "$here/build.sh" --html > "$results/build-html.txt" 2>&1 || ko "build.sh --html"
+  install_probe
+  listed_in_settings avec-html
+  install_probe "$work/sans-html.app"
   become_default sans-html
   if ! is_default; then
-    info "nouvel essai avec CFBundleDocumentTypes public.html"
-    "$here/build.sh" --html > "$results/build-html.txt" 2>&1 || ko "build.sh --html"
     install_probe
-    listed_in_settings avec-html
     become_default avec-html
   fi
 }
@@ -547,6 +564,7 @@ PY
     sleep 5
     sent preview
     info "Aperçu : clic en $(ui click Preview 0.5 0.6 1 - 2>&1 || true)"
+    info "Aperçu : confirmation $(ui press 10 "Open in" Preview 2>&1 || true)" # « Preview will open this link in another app »
     sender_case preview "Appelant réel : lien d'un PDF dans Aperçu" Preview
     stop_app Preview
   else
