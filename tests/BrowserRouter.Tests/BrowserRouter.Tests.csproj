@@ -22,6 +22,7 @@
     <None Include="TestData\**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\BrowserRouter.Shell\AppxManifest.xml" Link="AppxManifest.xml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\build\install.ps1" Link="install.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\build\macos\Info.plist" Link="Info.plist" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

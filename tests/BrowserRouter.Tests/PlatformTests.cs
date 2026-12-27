@@ -104,7 +104,7 @@ public class PlatformTests
         string[] register = ["--register"];
         CommandResult result = Commands.Run(Command.Register, register);
         Assert.Equal(1, result.ExitCode);
-        Assert.Contains("Windows et Linux", result.Text);
+        Assert.Contains("Windows, Linux et macOS", result.Text);
 
         Assert.Null(ParentProcessResolver.GetParent(Environment.ProcessId));
         Assert.Empty(ParentProcessResolver.GetChain(Environment.ProcessId));

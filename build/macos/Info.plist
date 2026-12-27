@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  BrowserRouter.app, assemblé par build/install-macos.sh. http et https seulement, aucune association de fichiers.
+  CFBundleIdentifier = AppBundle.Identifier : le choix du navigateur par défaut y est attaché, ne pas le changer.
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>io.github.benizz0.browserrouter</string>
+  <key>CFBundleName</key>
+  <string>BrowserRouter</string>
+  <key>CFBundleDisplayName</key>
+  <string>BrowserRouter</string>
+  <key>CFBundleExecutable</key>
+  <string>browserrouter</string>
+  <key>CFBundleIconFile</key>
+  <string>BrowserRouter</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>12.0</string>
+  <!-- Pas d'icône dans le Dock ni de menu : l'application ne fait que transmettre des liens. -->
+  <key>LSUIElement</key>
+  <true/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>Web site URL</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>http</string>
+        <string>https</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>
