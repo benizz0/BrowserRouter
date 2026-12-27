@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+
 namespace BrowserRouter;
 
 internal static class Program
@@ -17,7 +19,30 @@ internal static class Program
             return result.ExitCode;
         }
 
-        string? url = args.Length > 0 ? args[0] : null;
+        if (args.Length == 0 && OperatingSystem.IsMacOS() && AppBundle.CurrentPath is not null)
+            return ReceiveUrls();
+
+        return Route(args.Length > 0 ? args[0] : null, static () => ParentProcessResolver.GetChain(Environment.ProcessId));
+    }
+
+    /// <summary>macOS, dans BrowserRouter.app : les liens arrivent par Apple Event, l'appelant est leur expéditeur.</summary>
+    [SupportedOSPlatform("macos")]
+    private static int ReceiveUrls()
+    {
+        try
+        {
+            UrlEventLoop.Run(static (url, senderPid) => Route(url, () => ParentProcessResolver.GetSenderChain(senderPid)));
+            return 0;
+        }
+        catch
+        {
+            return 1; // boucle Cocoa indisponible : aucune URL n'a été reçue, rien à ouvrir
+        }
+    }
+
+    /// <param name="getChain">Appelant puis ses parents ; lu sous la protection du repli.</param>
+    private static int Route(string? url, Func<List<ProcessInfo>> getChain)
+    {
         var config = new RouterConfig();
         LaunchPlan plan;
         int exitCode = 0;
@@ -25,7 +50,7 @@ internal static class Program
         try
         {
             config = ConfigLoader.LoadOrCreate(ConfigLoader.DefaultDirectory);
-            RouteDecision decision = RuleEngine.Decide(config, ParentProcessResolver.GetChain(Environment.ProcessId), url);
+            RouteDecision decision = RuleEngine.Decide(config, getChain(), url);
             plan = Browsers.Plan(config, decision);
         }
         catch
