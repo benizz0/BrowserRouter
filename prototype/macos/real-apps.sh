@@ -251,9 +251,9 @@ relay() {
 
 # --- 1. Navigateurs déjà ouverts ----------------------------------------------------------------------------------
 # profiles_with <chrome|firefox> <cas> : profils dont l'historique contient le cas. Copie de la base : le navigateur la
-# verrouille tant qu'il tourne.
+# verrouille tant qu'il tourne. Échoue si une base existe mais ne se lit pas : ce n'est pas la preuve d'une absence.
 profiles_with() {
-  local root file table names name copy="$work/history" suffix found=""
+  local root file table names name copy="$work/history" suffix rows found=""
   if [ "$1" = chrome ]; then
     root="$chrome_data"; file=History; table=urls; names="Default:Profile 1"
   else
@@ -264,15 +264,15 @@ profiles_with() {
     [ -f "$root/$name/$file" ] || continue
     rm -f "$copy" "$copy-wal" "$copy-journal"
     for suffix in "" -wal -journal; do
-      [ -f "$root/$name/$file$suffix" ] && cp "$root/$name/$file$suffix" "$copy$suffix"
+      if [ -f "$root/$name/$file$suffix" ]; then cp "$root/$name/$file$suffix" "$copy$suffix" || return 1; fi
     done
-    if [ "$(sqlite3 "$copy" "select count(*) from $table where url like '%case=$2'" 2>/dev/null || echo 0)" -gt 0 ]; then
-      found="$found${found:+, }$name"
-    fi
+    rows="$(sqlite3 "$copy" "select count(*) from $table where url like '%case=$2'" 2>> "$results/sqlite-errors.txt")" || return 1
+    if [ "$rows" -gt 0 ]; then found="$found${found:+, }$name"; fi
   done
   echo "$found"
 }
-in_history() { [ -n "$(profiles_with "$1" "$2")" ]; }
+in_history() { local found; found="$(profiles_with "$1" "$2")" && [ -n "$found" ]; }
+readable() { profiles_with "$1" "$2" > "$work/profiles"; }
 
 # browse <processus> <cas> : relaie l'URL, attend la page, note l'état du navigateur à ce moment-là.
 browse() {
@@ -286,14 +286,23 @@ browse() {
   shot "$2"
 }
 
-# judge <chrome|firefox> <cas> <question> <profil attendu, ou vide : aucun historique>
+# judge <chrome|firefox> <cas> <question> <profil attendu, ou vide : aucun historique> [<cas témoin>]
+# Une absence ne compte que si le cas témoin, ouvert ensuite dans le même profil, est bien dans l'historique.
 judge() {
   local profiles verdict=non
   if [ ! -f "$work/$2.state" ]; then
     answer "$3" non "page jamais chargée (capture $2.png, ui.txt)"
     return 0
   fi
-  profiles="$(profiles_with "$1" "$2")"
+  if ! until_true 5 readable "$1" "$2"; then # la copie peut tomber pendant une écriture
+    answer "$3" indéterminé "historique illisible (sqlite-errors.txt) ; $(cat "$work/$2.state")"
+    return 0
+  fi
+  profiles="$(cat "$work/profiles")"
+  if [ -z "$4" ] && [ -z "$profiles" ] && ! in_history "$1" "$5"; then
+    answer "$3" indéterminé "cas témoin $5 absent de l'historique ; $(cat "$work/$2.state")"
+    return 0
+  fi
   [ "$profiles" = "$4" ] && verdict=oui
   answer "$3" "$verdict" "historique : ${profiles:-aucun} ; $(cat "$work/$2.state")"
 }
@@ -321,7 +330,7 @@ test_chrome() {
   until_true 15 in_history chrome chrome-same || true
   judge chrome chrome-other "Chrome ouvert sur Default : URL dans « Profile 1 »" "Profile 1"
   judge chrome chrome-same "Chrome ouvert sur les deux profils : URL dans « Default »" Default
-  judge chrome chrome-private "Chrome ouvert : navigation privée, absente de l'historique" ""
+  judge chrome chrome-private "Chrome ouvert : navigation privée, absente de l'historique" "" chrome-other
 
   stop_app "Google Chrome"
   forward_to "$chrome" "--profile-directory=Profile 1" --single-argument
@@ -372,7 +381,7 @@ PREFS
   done
   judge firefox firefox-cold "Firefox fermé : démarre dans « br-a »" br-a
   judge firefox firefox-same "Firefox ouvert sur « br-a » : URL dans « br-a »" br-a
-  judge firefox firefox-private "Firefox ouvert sur « br-a » : fenêtre privée, absente de l'historique" ""
+  judge firefox firefox-private "Firefox ouvert sur « br-a » : fenêtre privée, absente de l'historique" "" firefox-same
   judge firefox firefox-other "Firefox ouvert sur « br-a » : URL dans « br-b »" br-b
   stop_app firefox
 }
