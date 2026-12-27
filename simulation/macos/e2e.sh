@@ -11,6 +11,7 @@
 #   3. --register : confirmation du système acceptée, puis un lien ouvert sans nommer BrowserRouter.
 #   4. --set-app sur un .app, puis un clic de cette application.
 #   5. build/install.sh --uninstall : plus d'application, de lien ni d'enregistrement ; config.json conservé.
+#   6. Réinstallation : macOS a retenu le choix du navigateur ; il est rendu à Safari, puis tout est retiré.
 #
 # Usage : CI=true simulation/macos/e2e.sh [--binary <browserrouter>] [--all-users] [--results <dossier>]
 set -euo pipefail
@@ -291,6 +292,7 @@ expect set-app-existing-rule "microsoft-edge|--profile-directory=Profile 9|--sin
 expect set-app-new-rule "microsoft-edge|--single-argument|$U" click Unknown direct "$U"
 
 # --- 5. Désinstallation ---
+cp "$APP/Contents/MacOS/browserrouter" "$WORK/browserrouter"   # pour la réinstallation plus bas, sans republier
 install_router --uninstall > "$RESULTS/uninstall.txt" 2>&1 || fail "install.sh --uninstall failed (see uninstall.txt)"
 [ ! -e "$APP" ] || fail "$APP still present"
 [ ! -e "$ROUTER" ] && [ ! -L "$ROUTER" ] || fail "$ROUTER still present"
@@ -299,8 +301,13 @@ install_router --uninstall > "$RESULTS/uninstall.txt" 2>&1 || fail "install.sh -
 check_privacy
 result uninstall "default: $(default_browser)"
 
-# macOS retient le choix par identifiant, même sans l'application : le rendre à Safari, comme un utilisateur dans les
-# Réglages. Sinon BrowserRouter serait déjà le navigateur par défaut à l'installation suivante.
+# --- 6. Choix retenu par macOS ---
+# macOS garde le choix par identifiant, même sans l'application : réinstallé, BrowserRouter redevient le navigateur par
+# défaut (documenté dans README.md). Le rendre à Safari, application installée : sans elle, Safari est déjà le
+# navigateur effectif et la demande ne change rien. L'exécution suivante part ainsi d'un état neuf.
+BINARY=$WORK/browserrouter
+install_router --no-default > "$RESULTS/reinstall.txt" 2>&1 || fail "reinstall failed (see reinstall.txt)"
+until_true 10 is_default || fail "choice not kept after reinstall: $(default_browser)"
 cat > "$WORK/safari.js" <<'SCRIPT'
 ObjC.import('CoreServices');
 ObjC.bindFunction('LSSetDefaultHandlerForURLScheme', ['int', ['id', 'id']]);
@@ -308,8 +315,13 @@ $.LSSetDefaultHandlerForURLScheme($('http'), $('com.apple.Safari'));
 SCRIPT
 with_timeout 40 osascript -l JavaScript "$WORK/safari.js" > "$RESULTS/safari.txt" 2>&1 &
 setter=$!
-with_timeout 40 osascript -l JavaScript "$WORK/press.js" Safari >> "$RESULTS/safari.txt" 2>&1 || true
+pressed=$(with_timeout 40 osascript -l JavaScript "$WORK/press.js" Safari 2>&1 || true)
 wait "$setter" || true
+not_default() { ! is_default; }
+until_true 10 not_default || { fail "default not given back to Safari: $pressed"; screencapture -x "$RESULTS/safari.png" 2>/dev/null || true; }
+install_router --uninstall >> "$RESULTS/uninstall.txt" 2>&1 || fail "second uninstall failed (see uninstall.txt)"
+[ ! -e "$APP" ] || fail "$APP still present"
+result choice-kept-then-given-back "$pressed"
 
 echo "Résultat : $PASSED réussi(s), $FAILED échec(s). Rapport : $REPORT" | tee -a "$REPORT"
 [ "$FAILED" = 0 ]
