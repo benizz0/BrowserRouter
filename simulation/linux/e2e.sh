@@ -166,6 +166,12 @@ command -v gio >/dev/null && HAS_GIO=1
 # KDE : xdg-open appelle kde-open5 (Plasma 5) ou kde-open (Plasma 6) selon KDE_SESSION_VERSION.
 KDE_VERSION=""
 if command -v kde-open5 >/dev/null; then KDE_VERSION=5; elif command -v kde-open >/dev/null; then KDE_VERSION=6; fi
+# KDE ne connaît que les applications d'un menu XDG, fourni par le bureau (absent de ce compte jetable).
+mkdir -p "$XDG_CONFIG_DIRS/menus"
+cat > "$XDG_CONFIG_DIRS/menus/applications.menu" <<EOF
+<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN" "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
+<Menu><Name>Applications</Name><DefaultAppDirs/><DefaultDirectoryDirs/><Include><All/></Include></Menu>
+EOF
 kde_session() { # commande... : session KDE sans écran ; /usr/share pour la base MIME et les services de KDE
     local run=()
     command -v dbus-run-session >/dev/null && run=(dbus-run-session --)
