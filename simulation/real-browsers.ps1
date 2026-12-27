@@ -144,8 +144,13 @@ foreach ($b in $browsers) {
     Open-Page $b 'private' 30
     Open-Page $b 'profile-open' 30
     $url = "http://127.0.0.1:$port/$($b.Name)"
-    $kept = (Wait-History $history "$url-profile-open" 30) -and (Wait-History $history "$url-profile-cold" 5)
-    Write-Result "$($b.Name)-history" $kept "profil « $($b.Profile) »"
+    $kept = (Wait-History $history "$url-profile-open" 45) -and (Wait-History $history "$url-profile-cold" 5)
+    $detail = "profil « $($b.Profile) »"
+    if (-not $kept) {   # où l'historique a-t-il été écrit ?
+        $detail += ' ; ' + (Get-ChildItem $b.Data -Recurse -File -Depth 1 -ErrorAction Ignore | Where-Object Name -Match '^History' |
+            ForEach-Object { "$($_.Directory.Name)/$($_.Name) $($_.Length) o, URL=$(Test-History $_.DirectoryName $url)" } | Join-String -Separator ' ; ')
+    }
+    Write-Result "$($b.Name)-history" $kept $detail
     Write-Result "$($b.Name)-private-not-in-history" ($kept -and -not (Test-History $history "$url-private"))
     Stop-Browser $b
     Open-Page $b 'plain' 60

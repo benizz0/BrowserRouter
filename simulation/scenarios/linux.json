@@ -114,6 +114,20 @@
       "expectProfile": "Profile 2"
     },
     {
+      "name": "kde-systemd-url-contains",
+      "caller": "Unknown",
+      "mode": "kde-systemd",
+      "url": "https://login.microsoftonline.com/kde-systemd?client_id=X",
+      "expectProfile": "Profile 4"
+    },
+    {
+      "name": "kde-systemd-postman",
+      "caller": "Postman",
+      "mode": "kde-systemd",
+      "url": "https://example.com/via-kde-systemd?a=1&b=2",
+      "expectProfile": "Profile 2"
+    },
+    {
       "name": "sh-intermediate-postman",
       "caller": "Postman",
       "mode": "sh",

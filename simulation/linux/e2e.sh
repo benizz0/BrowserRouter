@@ -172,9 +172,14 @@ cat > "$XDG_CONFIG_DIRS/menus/applications.menu" <<EOF
 <!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN" "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
 <Menu><Name>Applications</Name><DefaultAppDirs/><DefaultDirectoryDirs/><Include><All/></Include></Menu>
 EOF
-kde_session() { # commande... : session KDE sans écran ; /usr/share pour la base MIME et les services de KDE
-    local run=()
-    command -v dbus-run-session >/dev/null && run=(dbus-run-session --)
+cp "$XDG_CONFIG_DIRS/menus/applications.menu" "$XDG_CONFIG_DIRS/menus/kf5-applications.menu"   # nom selon la version de KDE
+USER_BUS=/run/user/$(id -u)/bus
+kde_session() { # private|systemd, commande... : session KDE sans écran ; /usr/share pour la base MIME et les services de KDE
+    # private : bus D-Bus sans systemd, kde-open lance le routeur lui-même. systemd : bus de l'utilisateur, comme
+    # dans une vraie session Plasma, où KDE confie le lancement à systemd --user.
+    local run=(dbus-run-session --)
+    [ "$1" = systemd ] && run=(env "DBUS_SESSION_BUS_ADDRESS=unix:path=$USER_BUS" "XDG_RUNTIME_DIR=${USER_BUS%/bus}")
+    shift
     env XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION="$KDE_VERSION" QT_QPA_PLATFORM=offscreen \
         XDG_DATA_DIRS="$XDG_DATA_DIRS:/usr/share" "${run[@]}" "$@"
 }
@@ -241,9 +246,15 @@ while IFS= read -r case_json; do
         echo "SKIP  $name  (gio absent)" | tee -a "$REPORT"; SKIPPED=$((SKIPPED + 1)); continue
     fi
 
-    if [ "$mode" = kde ] && [ -z "$KDE_VERSION" ]; then
-        echo "SKIP  $name  (kde-open absent)" | tee -a "$REPORT"; SKIPPED=$((SKIPPED + 1)); continue
-    fi
+    case "$mode" in kde*)
+        missing=""
+        [ -n "$KDE_VERSION" ] || missing="kde-open absent"
+        [ "$mode" != kde ] || command -v dbus-run-session >/dev/null || missing="dbus-run-session absent"
+        [ "$mode" != kde-systemd ] || [ -S "$USER_BUS" ] || missing="pas de session systemd --user"
+        if [ -n "$missing" ]; then
+            echo "SKIP  $name  ($missing)" | tee -a "$REPORT"; SKIPPED=$((SKIPPED + 1)); continue
+        fi ;;
+    esac
 
     before=$(line_count)
     case "$mode" in
@@ -251,7 +262,8 @@ while IFS= read -r case_json; do
         sh) "$CALLERS/$caller" call --sh "$ROUTER" "$url" ;;
         xdg-open) "$CALLERS/$caller" call --xdg-open "$url" ;;
         gio) XDG_CURRENT_DESKTOP=GNOME "$CALLERS/$caller" call --xdg-open "$url" ;;
-        kde) kde_session "$CALLERS/$caller" call --xdg-open "$url" ;;
+        kde-systemd) kde_session systemd "$CALLERS/$caller" call --xdg-open "$url" ;;
+        kde) kde_session private "$CALLERS/$caller" call --xdg-open "$url" ;;
         *) echo "mode inconnu '$mode' ($name)" >&2; exit 2 ;;
     esac > "$RESULTS/$name.txt" 2>&1 || true
 
