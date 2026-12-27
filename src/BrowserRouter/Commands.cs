@@ -284,6 +284,8 @@ internal static class Commands
                 .AppendLine($"  {DesktopEntry.SetDefaultCommand(DesktopEntry.FileName)}")
                 .AppendLine("ou les paramètres du bureau (applications par défaut, navigateur web).");
         }
+        if (!Browsers.Installed(TryLoadConfig()).Any())
+            text.AppendLine().AppendLine($"Attention : {NoBrowserMessage}").AppendLine();
         text.Append("Le chemin de l'exécutable est écrit tel quel : après un déplacement, relancer --register.");
         return new CommandResult(0, text.ToString());
     }
@@ -354,6 +356,9 @@ internal static class Commands
             return new CommandResult(0, text.Append("BrowserRouter est déjà le navigateur par défaut : rien d'autre à faire.").ToString());
 
         text.AppendLine($"Navigateur par défaut actuel : {AppBundle.DefaultBrowserPath() ?? "(inconnu)"}");
+        // Mac avec Safari seul : une fois choisi, BrowserRouter ne pourrait ouvrir aucun lien.
+        if (!Browsers.Installed(TryLoadConfig()).Any())
+            return new CommandResult(1, text.Append($"Changement non demandé à macOS. {NoBrowserMessage}").ToString());
         status = AppBundle.RequestDefaultBrowser();
         if (status != 0)
         {
@@ -917,9 +922,11 @@ internal static class Commands
         return new CommandResult(0, RenderTest(configPath, config, chain, url, decision, Browsers.Plan(config, decision)));
     }
 
+    /// <param name="fileExists">Navigateur lançable (par défaut PlatformPaths.IsLaunchable ; remplacé par les tests).</param>
     public static string RenderTest(string configPath, RouterConfig config, IReadOnlyList<ProcessInfo> chain,
-        string url, RouteDecision decision, LaunchPlan plan)
+        string url, RouteDecision decision, LaunchPlan plan, Func<string, bool>? fileExists = null)
     {
+        fileExists ??= PlatformPaths.IsLaunchable;
         var text = new StringBuilder()
             .AppendLine("BrowserRouter --test (dry-run : le navigateur n'est pas lancé)")
             .AppendLine($"Config   : {configPath}")
@@ -953,10 +960,21 @@ internal static class Commands
             .AppendLine($"Profil   : {plan.Profile ?? "(aucun)"}")
             .AppendLine($"Privée   : {(plan.Incognito ? $"oui ({privateFlag})" : "non")}")
             .Append($"Commande : {FormatCommandLine(startInfo)}");
-        if (!File.Exists(plan.Browser.Path))
-            text.Append($"  ({RuleEngine.ImageName(plan.Browser.Path)} introuvable)");
+        if (!fileExists(plan.Browser.Path))
+        {
+            LaunchPlan? fallback = Browsers.FallbackPlans(config, plan, fileExists).Skip(1).FirstOrDefault(p => fileExists(p.Browser.Path));
+            text.AppendLine($"  ({RuleEngine.ImageName(plan.Browser.Path)} introuvable)")
+                .Append(fallback is null
+                    ? $"Repli    : aucun. {NoBrowserMessage}"
+                    : $"Repli    : {fallback.Browser.Name}, sans profil ({fallback.Browser.Path})");
+        }
         return text.ToString();
     }
+
+    /// <summary>Aucun navigateur lançable : BrowserRouter, choisi par défaut, n'ouvrirait aucun lien.</summary>
+    internal static string NoBrowserMessage =>
+        $"Aucun navigateur pris en charge trouvé ({string.Join(", ", Browsers.BuiltInNames)}) : les liens ne s'ouvriraient pas. " +
+        "En installer un, ou déclarer son chemin dans « browsers » (browserrouter --config).";
 
     private static string FormatCommandLine(ProcessStartInfo startInfo)
     {

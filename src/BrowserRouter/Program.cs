@@ -60,7 +60,7 @@ internal static class Program
             plan = new LaunchPlan(Browsers.Resolve(config, Browsers.DefaultName)!, null, false, null);
         }
 
-        // Navigateur introuvable ou lancement impossible : navigateur par défaut, puis Chrome, sans profil.
+        // Navigateur introuvable ou lancement impossible : navigateur par défaut, Chrome, puis tout navigateur installé, sans profil.
         foreach (LaunchPlan attempt in Browsers.FallbackPlans(config, plan))
         {
             try

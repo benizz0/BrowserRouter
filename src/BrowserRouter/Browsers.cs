@@ -85,16 +85,36 @@ internal static class Browsers
         return new LaunchPlan(Resolve(config, DefaultName, fileExists)!, null, false, warning);
     }
 
-    /// <summary>Lancements de secours, dans l'ordre, si le précédent échoue : jamais de clic perdu.</summary>
-    public static IEnumerable<LaunchPlan> FallbackPlans(RouterConfig config, LaunchPlan first)
+    /// <summary>
+    /// Lancements de secours, dans l'ordre, si le précédent échoue : navigateur de "default", Chrome, puis tout
+    /// navigateur installé (une machine sans Chrome, fréquente sous Linux et macOS, ne doit pas perdre le clic).
+    /// Toujours sans profil ni navigation privée. Énumération paresseuse : rien n'est cherché si le premier démarre.
+    /// </summary>
+    public static IEnumerable<LaunchPlan> FallbackPlans(RouterConfig config, LaunchPlan first, Func<string, bool>? fileExists = null)
     {
         yield return first;
-        BrowserTarget? defaultBrowser = Resolve(config, RuleEngine.DefaultTarget(config).Browser);
-        if (defaultBrowser is not null && !SamePath(defaultBrowser.Path, first.Browser.Path))
+        var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { first.Browser.Path };
+        BrowserTarget? defaultBrowser = Resolve(config, RuleEngine.DefaultTarget(config).Browser, fileExists);
+        if (defaultBrowser is not null && tried.Add(defaultBrowser.Path))
             yield return new LaunchPlan(defaultBrowser, null, false, null);
-        BrowserTarget chrome = Resolve(config, DefaultName)!;
-        if (!SamePath(chrome.Path, first.Browser.Path) && (defaultBrowser is null || !SamePath(chrome.Path, defaultBrowser.Path)))
+        BrowserTarget chrome = Resolve(config, DefaultName, fileExists)!;
+        if (tried.Add(chrome.Path))
             yield return new LaunchPlan(chrome, null, false, null);
+        foreach (BrowserTarget installed in Installed(config, fileExists))
+        {
+            if (tried.Add(installed.Path))
+                yield return new LaunchPlan(installed, null, false, null);
+        }
+    }
+
+    /// <summary>Navigateurs que l'on peut lancer sur cette machine : intégrés, puis déclarés dans la config.</summary>
+    public static IEnumerable<BrowserTarget> Installed(RouterConfig config, Func<string, bool>? fileExists = null)
+    {
+        fileExists ??= PlatformPaths.IsLaunchable;
+        return BuiltInNames.Concat(config.Browsers.Keys)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(name => Resolve(config, name, fileExists)!)
+            .Where(target => fileExists(target.Path));
     }
 
     public static ProcessStartInfo BuildStartInfo(LaunchPlan plan, string? url) =>
@@ -176,8 +196,6 @@ internal static class Browsers
             ? PlatformPaths.BrowserInstallCandidates(builtInName).FirstOrDefault() ?? ""
             : configured;
     }
-
-    private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

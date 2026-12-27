@@ -100,6 +100,20 @@
       "expectProfile": "Profile 4"
     },
     {
+      "name": "kde-open-url-contains",
+      "caller": "Unknown",
+      "mode": "kde",
+      "url": "https://login.microsoftonline.com/kde?client_id=X",
+      "expectProfile": "Profile 4"
+    },
+    {
+      "name": "kde-open-postman",
+      "caller": "Postman",
+      "mode": "kde",
+      "url": "https://example.com/via-kde?a=1&b=2",
+      "expectProfile": "Profile 2"
+    },
+    {
       "name": "sh-intermediate-postman",
       "caller": "Postman",
       "mode": "sh",

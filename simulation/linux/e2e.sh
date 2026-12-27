@@ -163,6 +163,15 @@ jq '.config' "$SCENARIO" | sed "s|{{FAKEBIN}}|$FAKEBIN|g" > "$DATA_DIR/config.js
 cp "$DATA_DIR/config.json" "$RESULTS/config.json"
 HAS_GIO=0
 command -v gio >/dev/null && HAS_GIO=1
+# KDE : xdg-open appelle kde-open5 (Plasma 5) ou kde-open (Plasma 6) selon KDE_SESSION_VERSION.
+KDE_VERSION=""
+if command -v kde-open5 >/dev/null; then KDE_VERSION=5; elif command -v kde-open >/dev/null; then KDE_VERSION=6; fi
+kde_session() { # commande... : session KDE sans écran ; /usr/share pour la base MIME et les services de KDE
+    local run=()
+    command -v dbus-run-session >/dev/null && run=(dbus-run-session --)
+    env XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION="$KDE_VERSION" QT_QPA_PLATFORM=offscreen \
+        XDG_DATA_DIRS="$XDG_DATA_DIRS:/usr/share" "${run[@]}" "$@"
+}
 
 line_count() { wc -l < "$FAKECHROME_LOG"; }
 
@@ -226,12 +235,17 @@ while IFS= read -r case_json; do
         echo "SKIP  $name  (gio absent)" | tee -a "$REPORT"; SKIPPED=$((SKIPPED + 1)); continue
     fi
 
+    if [ "$mode" = kde ] && [ -z "$KDE_VERSION" ]; then
+        echo "SKIP  $name  (kde-open absent)" | tee -a "$REPORT"; SKIPPED=$((SKIPPED + 1)); continue
+    fi
+
     before=$(line_count)
     case "$mode" in
         exec) "$CALLERS/$caller" call --exec "$ROUTER" "$url" ;;
         sh) "$CALLERS/$caller" call --sh "$ROUTER" "$url" ;;
         xdg-open) "$CALLERS/$caller" call --xdg-open "$url" ;;
         gio) XDG_CURRENT_DESKTOP=GNOME "$CALLERS/$caller" call --xdg-open "$url" ;;
+        kde) kde_session "$CALLERS/$caller" call --xdg-open "$url" ;;
         *) echo "mode inconnu '$mode' ($name)" >&2; exit 2 ;;
     esac > "$RESULTS/$name.txt" 2>&1 || true
 
@@ -251,6 +265,27 @@ while IFS= read -r case_json; do
     check_privacy
     result "$name" "$mode ${exe:-} profile=$PROFILE_SEEN"
 done < <(jq -c '.cases[]' "$SCENARIO")
+
+# Chrome et Edge installés mais impossibles à lancer (format d'exécutable invalide) : tout autre navigateur installé
+# doit recevoir le lien, sans profil. Même chemin de code qu'une machine où seul Firefox est installé.
+mkdir -p "$WORK/broken"
+for name in google-chrome microsoft-edge; do
+    mv "$FAKEBIN/$name" "$WORK/broken/"
+    printf '\177broken' > "$FAKEBIN/$name"; chmod +x "$FAKEBIN/$name"
+done
+U="https://example.com/only-firefox-works?a=1&b=2"
+before=$(line_count)
+"$CALLERS/Postman" call --exec "$ROUTER" "$U" > "$RESULTS/fallback-any-installed-browser.txt" 2>&1 || true
+for _ in $(seq 50); do [ "$(line_count)" -gt "$before" ] && break; sleep 0.2; done
+if [ "$(line_count)" -gt "$before" ]; then
+    mapfile -t browser_args < <(tail -n 1 "$FAKECHROME_LOG" | jq -r '.args[]')
+    check_browser_args "$(tail -n 1 "$FAKECHROME_LOG" | jq -r '.exe | split("/") | last')" "$U" firefox "" 0 "${browser_args[@]}"
+else
+    fail "click lost: no browser was started"
+fi
+check_privacy
+result fallback-any-installed-browser "firefox"
+for name in google-chrome microsoft-edge; do mv -f "$WORK/broken/$name" "$FAKEBIN/$name"; done
 
 # --- 3. Menu contextuel des gestionnaires de fichiers ---
 SERVICE_MENU=$XDG_DATA_HOME/kio/servicemenus/browserrouter.desktop
