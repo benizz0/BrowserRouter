@@ -25,7 +25,8 @@ jobs:
   probe:
     name: Apple Event probe (macOS)
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 12
+    # Limites courtes, par étape et pour le job : une fenêtre système bloquante ne doit pas occuper la machine.
     # Un seul job : les machines macOS arm64 sont rares, en demander plusieurs en parallèle finit en
     # « job was not acquired by Runner ».
     steps:
@@ -37,19 +38,23 @@ jobs:
 
       - name: Build bundle (Native AOT, ad hoc signature)
         id: build
+        timeout-minutes: 4
         run: prototype/macos/build.sh
 
       - name: Smoke test (LaunchServices, Apple Events, timings)
+        timeout-minutes: 3
         run: prototype/macos/smoke.sh --results prototype/macos/results
 
       # Étapes indépendantes : chacune tourne même si la précédente échoue.
       - name: Running browsers
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
         run: prototype/macos/real-apps.sh --only browsers --results prototype/macos/results/browsers
 
       # Change le navigateur par défaut et répond à la confirmation système.
       - name: Default browser and callers
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
         run: prototype/macos/real-apps.sh --only default --results prototype/macos/results/default
 
       - name: Upload results
